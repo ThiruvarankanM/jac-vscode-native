@@ -1,0 +1,70 @@
+import from ...extension.env_detect { discover_environments, validate_jac_executable, jac_in_env }
+import from "fs" { symlinkSync, mkdirSync }
+import from "path" { join }
+import from ..harness { Suite, expect, expect_eq }
+import from .fs_helpers { temp_dir, write_file, fake_venv }
+
+def workspace_paths(envs: list[any]) -> list[str] {
+    return sorted([e.path for e in envs if e.kind == "workspace"]);
+}
+
+def:pub register(suite: Suite) {
+    suite.add_case("discovery: finds venvs in the workspace, two levels deep", lambda -> any {
+        return check_workspace_venvs();
+    });
+    suite.add_case("discovery: a folder without pyvenv.cfg is not a venv", lambda -> any {
+        return check_no_pyvenv();
+    });
+    suite.add_case("discovery: skips node_modules and .git", lambda -> any {
+        return check_skips();
+    });
+    suite.add_case("discovery: a symlinked jac shows up once", lambda -> any {
+        return check_symlink_dedup();
+    });
+    suite.add_case("discovery: validates absolute paths and PATH names", lambda -> any {
+        return check_validate();
+    });
+}
+
+async def check_workspace_venvs {
+    ws = temp_dir();
+    top = fake_venv(join(ws, ".venv"));
+    nested = fake_venv(join(ws, "services", "api-env"));
+    fake_venv(join(ws, "a", "b", "too-deep"));
+    expect_eq(workspace_paths(await discover_environments([ws])), sorted([top, nested]));
+}
+
+async def check_no_pyvenv {
+    ws = temp_dir();
+    write_file(join(ws, "tools", "bin", "jac"), "#!/bin/sh\n", True);
+    expect_eq(workspace_paths(await discover_environments([ws])), []);
+    expect_eq(await jac_in_env(join(ws, "tools")), join(ws, "tools", "bin", "jac"));
+}
+
+async def check_skips {
+    ws = temp_dir();
+    fake_venv(join(ws, "node_modules", "env"));
+    fake_venv(join(ws, ".git", "env"));
+    expect_eq(workspace_paths(await discover_environments([ws])), []);
+}
+
+async def check_symlink_dedup {
+    ws = temp_dir();
+    real = fake_venv(join(ws, "real"));
+    linked = join(ws, "linked");
+    write_file(join(linked, "pyvenv.cfg"), "");
+    mkdirSync(join(linked, "bin"), {"recursive": True});
+    symlinkSync(real, join(linked, "bin", "jac"));
+    found = workspace_paths(await discover_environments([ws]));
+    expect_eq(len(found), 1, "workspace envs");
+}
+
+async def check_validate {
+    ws = temp_dir();
+    jac = fake_venv(join(ws, "env"));
+    expect(await validate_jac_executable(jac), "an existing absolute path is valid");
+    expect(not await validate_jac_executable(join(ws, "missing", "jac")), "a missing path is invalid");
+    expect(not await validate_jac_executable(""), "an empty path is invalid");
+    expect(await validate_jac_executable("node"), "a name on PATH is valid");
+    expect(not await validate_jac_executable("surely-not-a-real-command-xyz"), "an unknown name is invalid");
+}
