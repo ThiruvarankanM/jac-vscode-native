@@ -5,6 +5,7 @@ import from "vscode" {
 import from "path" { join }
 import from ..harness { Suite, expect, expect_eq, wait_for, sleep }
 import from ...extension.visual_debugger { graph_expression, decode_graph_result }
+import from ...extension.platform { which }
 
 glob EXT_ID: str = "jaseci-labs.jaclang-extension";
 
@@ -70,6 +71,9 @@ async def:pub run {
     });
     suite.add_case("a jacdebug launch.json entry with ${file} debugs the open file", lambda -> any {
         return check_launch_config();
+    });
+    suite.add_case("neojac: picker, language server, lintfix, and clear serve/debug refusals", lambda -> any {
+        return check_neojac(api);
     });
 
     failures = await suite.run_all();
@@ -229,4 +233,51 @@ async def check_launch_config {
     } finally {
         await end_debugging();
     }
+}
+
+# Runs when neojac is on PATH; switches to it and back, so the jac cases above are untouched.
+async def check_neojac(api: any) {
+    neojac = await which("neojac");
+    if not neojac {
+        print("      (skipped: neojac is not on PATH)");
+        return;
+    }
+    env_manager = api.getEnvManager();
+    lsp = api.getLspManager();
+    jac_path = env_manager.get_jac_path();
+    try {
+        choices = await env_manager.find_choices();
+        paths = [c.env.path for c in choices];
+        expect(neojac in paths, "neojac not listed");
+        expect(paths.index(jac_path) < paths.index(neojac), "jac is listed above neojac");
+
+        await env_manager.select_environment(neojac);
+        running = await wait_for(lambda -> any { return lsp.is_running(); }, 60000);
+        expect(running, "neojac lsp did not start");
+        expect(env_manager.status_bar.text.startswith("$(check) neojac ("), env_manager.status_bar.text);
+
+        doc = await open_doc("type_error.jac");
+        found = await wait_for(lambda -> any {
+            return len([d for d in languages.getDiagnostics(doc.uri) if d.severity == DiagnosticSeverity.Error]) > 0;
+        }, 60000);
+        expect(found, "neojac reported no type error");
+
+        messy = await open_doc("messy.jac");
+        original = messy.getText();
+        try {
+            changed = await commands.executeCommand("jac.lintfixFormat");
+            expect(changed, "lintfix with neojac changed nothing");
+            expect(messy.getText() != original, "messy.jac unchanged");
+        } finally {
+            await commands.executeCommand("workbench.action.files.revert");
+        }
+
+        expect(not await commands.executeCommand("jaclang-extension.serveCurrentFile"), "serve should refuse");
+        expect(not await commands.executeCommand("jaclang-extension.debugCurrentFile"), "debug should refuse");
+        expect_eq(await commands.executeCommand("extension.jaclang-extension.getPythonPath"), None, "no python for neojac");
+    } finally {
+        await env_manager.select_environment(jac_path);
+        await wait_for(lambda -> any { return lsp.is_running(); }, 60000);
+    }
+    expect_eq(env_manager.get_jac_path(), jac_path, "switched back to jac");
 }
