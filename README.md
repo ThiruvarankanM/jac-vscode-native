@@ -6,7 +6,8 @@ The Jac language extension for VS Code. It does everything the official `jaclang
 
 - **Syntax highlighting** for `.jac` and `jac.toml`, with icons and language configuration.
 - **Language server**: diagnostics, hover, go-to-definition, completion and formatting from `jac lsp`.
-- **Environment picker**: finds Jac on PATH, in venvs, conda and common install folders. It shows the version in the status bar and QuickPick, and lets you type a path or browse to one.
+- **Environment picker**: finds Jac on PATH, in venvs, conda, uv/pipx/pyenv and common install folders, plus side-by-side `jac-<version>` binaries and `zig-out/bin/jac` source builds. Versions load without running `jac`. It shows the version in the status bar and QuickPick, recommends the newest, and lets you type a path or browse to one.
+- **neojac**: if `neojac` is installed it is listed below the jac versions, in its own section (its versions are never compared with jac's). With neojac selected, the language server is `neojac lsp`, Run is `neojac run`, and Lintfix uses neojac's fix-all and formatter. Debug and Serve are jac only.
 - **Run / Serve** the current file in a terminal. Serve uses `jac serve` or `jac run --serve`, whichever your Jac has.
 - **Debugging** with breakpoints in `.jac` files, through the Python Debugger. This works with the single `jac` binary and with pip installs.
 - **Graph visualizer**: while you're paused, a live view of the Jac graph (nodes and edges) for the selected stack frame.
