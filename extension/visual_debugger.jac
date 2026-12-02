@@ -37,14 +37,15 @@ def:pub fill_template(html: str, values: dict[str, str]) -> str {
 obj:pub VisualDebugger {
     has context: any,
         panel: any = None,
-        busy: bool = False;
+        busy: bool = False,
+        pending: any = None;
 
     def register {
         subs = self.context.subscriptions;
         subs.append(commands.registerCommand(CMD_VISUALIZE, lambda { self.open(); }));
         subs.append(debug.onDidStartDebugSession(lambda (s: any) { self.refresh(s, "init"); }));
         subs.append(debug.onDidChangeActiveStackItem(lambda (item: any) { self.refresh(item.session if item else None, "update", item); }));
-        subs.append(debug.onDidTerminateDebugSession(lambda (s: any) { self.post({"command": "clear"}); }));
+        subs.append(debug.onDidTerminateDebugSession(lambda (s: any) { self.pending = None; self.post({"command": "clear"}); }));
     }
 
     async def open {
@@ -83,8 +84,13 @@ obj:pub VisualDebugger {
         }
     }
 
+    # While one refresh runs, only the newest request waits; so fast stepping ends on the right frame.
     async def refresh(session: any, command: str, item: any = None) {
-        if not self.panel or not session or session.type not in PYTHON_DEBUG_TYPES or self.busy {
+        if not self.panel or not session or session.type not in PYTHON_DEBUG_TYPES {
+            return;
+        }
+        if self.busy {
+            self.pending = [session, command, item];
             return;
         }
         self.busy = True;
@@ -95,6 +101,11 @@ obj:pub VisualDebugger {
             }
         } finally {
             self.busy = False;
+        }
+        if self.pending {
+            (next_session, next_command, next_item) = self.pending;
+            self.pending = None;
+            await self.refresh(next_session, next_command, next_item);
         }
     }
 
