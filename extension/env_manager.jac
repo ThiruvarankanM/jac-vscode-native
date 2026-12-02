@@ -105,7 +105,7 @@ obj:pub EnvManager {
         self.context.subscriptions.append(self.status_bar);
     }
 
-    async def init {
+    async def initialize {
         self.jac_path = call_host(self.context.workspaceState, "get", [ENV_STATE_KEY]);
         self.update_status_bar();
         if self.jac_path {
@@ -368,5 +368,9 @@ obj:pub EnvManager {
             self.status_bar.tooltip = "No Jac environment selected - Click to select";
         }
         self.status_bar.show();
+    }
+
+    def hide_status_bar {
+        self.status_bar.hide();
     }
 }
