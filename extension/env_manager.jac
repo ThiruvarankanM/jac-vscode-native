@@ -8,6 +8,7 @@ import from .platform { jac_exe_name, python_exe_name, expand_home, is_absolute_
 import from .env_detect { discover_environments, validate_jac_executable, JacEnv }
 import from .env_version { get_jac_version }
 import from .versions { compare_versions }
+import from .host { call_host }
 
 glob CONDA_NAME_RE: any = new(RegExp, "envs[\\/\\\\]([^\\/\\\\]+)"),
      VENV_NAME_RE: any = new(RegExp, "([^\\/\\\\]*(?:\\.?venv|virtualenv)[^\\/\\\\]*)");
@@ -105,7 +106,7 @@ obj:pub EnvManager {
     }
 
     async def init {
-        self.jac_path = self.context.workspaceState.get(ENV_STATE_KEY);
+        self.jac_path = call_host(self.context.workspaceState, "get", [ENV_STATE_KEY]);
         self.update_status_bar();
         if self.jac_path {
             self.jac_version = await get_jac_version(self.jac_path);
@@ -140,7 +141,7 @@ obj:pub EnvManager {
         if self.jac_path and not await validate_jac_executable(self.jac_path) {
             self.jac_path = None;
             self.jac_version = None;
-            await self.context.workspaceState.update(ENV_STATE_KEY, None);
+            await call_host(self.context.workspaceState, "update", [ENV_STATE_KEY, None]);
             self.update_status_bar();
         }
     }
@@ -167,7 +168,7 @@ obj:pub EnvManager {
         if best {
             self.jac_path = best.env.path;
             self.jac_version = best.version;
-            await self.context.workspaceState.update(ENV_STATE_KEY, best.env.path);
+            await call_host(self.context.workspaceState, "update", [ENV_STATE_KEY, best.env.path]);
         }
     }
 
@@ -187,7 +188,7 @@ obj:pub EnvManager {
         changed = env_path != self.jac_path;
         self.jac_path = env_path;
         self.jac_version = await get_jac_version(env_path);
-        await self.context.workspaceState.update(ENV_STATE_KEY, env_path);
+        await call_host(self.context.workspaceState, "update", [ENV_STATE_KEY, env_path]);
         self.update_status_bar();
         if self.on_change {
             await self.on_change(changed);

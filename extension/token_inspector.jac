@@ -1,5 +1,6 @@
 import from "vscode" { window, Uri }
 import from .textmate { tokenize_content }
+import from .host { call_host }
 
 glob INSPECTABLE: dict[str, list[str]] = {
     "jac": ["jac.tmLanguage.json", "source.jac"],
@@ -33,7 +34,7 @@ obj:pub TokenInspector {
         }
         (grammar_file, scope_name) = INSPECTABLE[lang_id];
         out = self.channel();
-        out.clear();
+        call_host(out, "clear");
         out.show(True);
         out.appendLine(f"Token Scopes for: {editor.document.fileName}");
         out.appendLine(f"Language:         {lang_id}  (scope {scope_name})");
