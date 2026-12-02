@@ -252,7 +252,15 @@
   "extensionDependencies": [
     "ms-python.python"
   ],
-  "scripts": {},
+  "scripts": {
+    "build": "jac run scripts/build.jac",
+    "build:tests": "jac run scripts/build.jac --tests",
+    "vscode:prepublish": "jac run scripts/build.jac --minify",
+    "test:unit": "npm run build:tests && node out/tests/unit/run_unit.js",
+    "test:integration": "npm run build:tests && node out/tests/integration/run_integration.js",
+    "test": "npm run test:unit && npm run test:integration",
+    "package": "vsce package -o build/jac.vsix"
+  },
   "dependencies": {
     "vscode-languageclient": "^9.0.1",
     "vscode-oniguruma": "^2.0.1",
