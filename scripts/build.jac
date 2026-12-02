@@ -96,8 +96,7 @@ def copy_vendor -> None {
 }
 
 glob STATIC_FILES = [
-    "assets", "syntaxes", "language-configuration.json", "language-configuration.jactoml.json",
-    "README.md", "CHANGELOG.md", "LICENSE"
+    "assets", "syntaxes", "README.md", "CHANGELOG.md", "LICENSE"
 ];
 
 def copy_static -> None {
@@ -111,7 +110,15 @@ def copy_static -> None {
     }
 }
 
+def write_json(name: str, data: any) -> None {
+    with open(os.path.join(STAGE, name), "w") as f {
+        json.dump(data, f, indent=2);
+        f.write("\n");
+    }
+}
+
 # package.json is generated: [project] gives name/version/description/license, [vscode] the rest.
+# The language configurations come from [language-configuration.<id>].
 def write_manifest -> None {
     with open(os.path.join(ROOT, "jac.toml"), "rb") as f {
         config = tomllib.load(f);
@@ -121,9 +128,10 @@ def write_manifest -> None {
         "name": project["name"], "version": project["version"],
         "description": project["description"], "license": project["license"], **config["vscode"]
     };
-    with open(os.path.join(STAGE, "package.json"), "w") as f {
-        json.dump(manifest, f, indent=2);
-        f.write("\n");
+    write_json("package.json", manifest);
+    for (lang_id, settings) in config["language-configuration"].items() {
+        suffix = "" if lang_id == "jac" else f".{lang_id}";
+        write_json(f"language-configuration{suffix}.json", settings);
     }
 }
 

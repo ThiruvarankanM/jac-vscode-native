@@ -82,7 +82,7 @@ The integration runner reads these variables:
 extension/   the extension, in Jac (webview/ is the visual debugger page script)
 tests/       unit + integration suites (Jac), fixture workspace
 scripts/     build.jac
-jac.toml     npm dependencies + the VS Code manifest
+jac.toml     npm dependencies, the VS Code manifest, language configurations
 syntaxes/    TextMate grammars
 ```
 
