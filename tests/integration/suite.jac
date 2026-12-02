@@ -1,6 +1,10 @@
-import from "vscode" { window, workspace, commands, languages, extensions, Uri, DiagnosticSeverity, ConfigurationTarget }
+import from "vscode" {
+    window, workspace, commands, languages, extensions, debug, Uri, DiagnosticSeverity, ConfigurationTarget,
+    SourceBreakpoint, Location, Position
+}
 import from "path" { join }
 import from ..harness { Suite, expect, expect_eq, wait_for, sleep }
+import from ...extension.visual_debugger { graph_expression, decode_graph_result }
 
 glob EXT_ID: str = "jaseci-labs.jaclang-extension";
 
@@ -60,6 +64,9 @@ async def:pub run {
     });
     suite.add_case("restart command brings the server back", lambda -> any {
         return check_restart(api);
+    });
+    suite.add_case("debug stops at a breakpoint and the Jac graph can be read", lambda -> any {
+        return check_debugging();
     });
 
     failures = await suite.run_all();
@@ -161,4 +168,32 @@ async def check_restart(api: any) {
     ok = await commands.executeCommand("jaclang-extension.restartLanguageServer");
     expect(ok, "restart command returned false");
     expect(api.getLspManager().is_running(), "server not running after restart");
+}
+
+# Needs the Python Debugger extension (JAC_TEST_DEBUG_EXTS); without it the check is skipped.
+async def check_debugging {
+    if not extensions.getExtension("ms-python.debugpy") {
+        print("      (skipped: ms-python.debugpy is not installed in the test instance)");
+        return;
+    }
+    doc = await open_doc("graph.jac");
+    line = [i for i in range(doc.lineCount) if "graph ready" in doc.lineAt(i).text][0];
+    debug.addBreakpoints([new(SourceBreakpoint, new(Location, doc.uri, new(Position, line, 0)))]);
+    try {
+        await commands.executeCommand("jaclang-extension.debugCurrentFile");
+        stopped = await wait_for(lambda -> any { return bool(debug.activeStackItem); }, 90000, 500);
+        expect(stopped, "debugger never stopped at the breakpoint");
+        session: any = debug.activeDebugSession;
+        frame: any = debug.activeStackItem;
+        expect_eq(frame.frameId != None, True, "paused on a stack frame");
+        resp: any = await session.customRequest(
+            "evaluate", {"expression": graph_expression("jaclang.runtime.builtin"), "frameId": frame.frameId, "context": "clipboard"}
+        );
+        data: any = decode_graph_result(resp.result);
+        expect(len(data.nodes) >= 3, f"expected root + 2 cities, got {len(data.nodes)} nodes");
+        expect(len(data.edges) >= 2, f"expected 2 edges, got {len(data.edges)}");
+    } finally {
+        await debug.stopDebugging();
+        debug.removeBreakpoints(debug.breakpoints);
+    }
 }
