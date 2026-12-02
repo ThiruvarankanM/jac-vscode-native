@@ -1,10 +1,12 @@
-import from ...extension.env_manager { env_name, sort_by_version, EnvChoice, EnvManager }
+import from ...extension.env_manager { env_name, sort_by_version, is_global_install, EnvChoice, EnvManager }
+import from ...extension.env_version { clear_version_cache }
+import from "vscode" { window, workspace }
 import from ...extension.env_detect { JacEnv }
 import from ...extension.platform { tildify, home_dir }
 import from "path" { join }
 import from "fs" { symlinkSync, utimesSync }
 import from ..harness { Suite, expect, expect_eq }
-import from .fs_helpers { temp_dir, write_file, fake_venv }
+import from .fs_helpers { temp_dir, write_file, fake_venv, fake_dev_build }
 
 def choice(path: str, version: any) -> EnvChoice {
     return EnvChoice(env=JacEnv(path=path, kind="test"), version=version);
@@ -56,6 +58,18 @@ def:pub register(suite: Suite) {
     suite.add_case("env: a saved symlink matches the discovered real file", lambda -> any {
         return check_symlink_active();
     });
+    suite.add_case("env: a dev build is named after its repo and is not Global", lambda {
+        jac = "/home/u/src/jaseci/zig-out/bin/jac";
+        expect_eq(env_name(jac), "jaseci");
+        expect(not is_global_install(jac), "dev build");
+        m = manager(jac);
+        m.jac_version = "0.30.3";
+        m.update_status_bar();
+        expect_eq(m.status_bar.text, "$(check) Jac (0.30.3) · Dev (jaseci)");
+    });
+    suite.add_case("env: QuickPick title, active item and status bar agree (issue #102)", lambda -> any {
+        return check_picker_sync();
+    });
     suite.add_case("env: refresh_version picks up an upgraded jac", lambda -> any {
         return check_refresh();
     });
@@ -84,4 +98,23 @@ async def check_refresh {
     utimesSync(jac, 5000, 5000);
     await m.refresh_version();
     expect_eq(m.jac_version, "0.41.0");
+}
+
+async def check_picker_sync {
+    clear_version_cache();
+    ws = temp_dir();
+    jac = fake_dev_build(join(ws, "jaseci"), "0.30.3", "0.30.2");
+    workspace.workspaceFolders = [{"uri": {"fsPath": ws}}];
+    m = manager(jac);
+    m.jac_version = "0.30.2";
+    try {
+        await m.prompt_environment_selection();
+    } finally {
+        workspace.workspaceFolders = None;
+    }
+    qp: any = window.lastQuickPick;
+    active = [i["label"] for i in qp.items if i["label"].startswith("$(check)")];
+    expect_eq(qp.title, "Jac Environment · currently: 0.30.3 (jaseci)");
+    expect_eq(active, ["$(check) Jac 0.30.3 (jaseci)"]);
+    expect_eq(m.status_bar.text, "$(check) Jac (0.30.3) · Dev (jaseci)");
 }
