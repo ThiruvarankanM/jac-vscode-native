@@ -22,7 +22,8 @@ def debug_extension_args(source_dir: str, user_data: str) -> list[str] {
 }
 
 # Run from the repo root. VSCODE_EXECUTABLE uses a local VS Code; JAC_TEST_BIN puts a jac first on PATH;
-# JAC_TEST_DEBUG_EXTS (e.g. ~/.vscode/extensions) enables the real debugger test.
+# JAC_TEST_DEBUG_EXTS (e.g. ~/.vscode/extensions) enables the real debugger test;
+# JAC_TEST_EXTENSION points at an unpacked .vsix to test the packaged build instead of the repo.
 async def main {
     repo = resolve(".");
     # A short user-data-dir: VS Code's IPC socket path breaks when it is too long.
@@ -35,7 +36,7 @@ async def main {
         test_env["PATH"] = env.JAC_TEST_BIN + delimiter + (env.PATH or "");
     }
     options: dict[str, any] = {
-        "extensionDevelopmentPath": repo,
+        "extensionDevelopmentPath": env.JAC_TEST_EXTENSION or repo,
         "extensionTestsPath": join(repo, "out", "tests", "integration", "suite.js"),
         "extensionTestsEnv": test_env,
         "launchArgs": [
