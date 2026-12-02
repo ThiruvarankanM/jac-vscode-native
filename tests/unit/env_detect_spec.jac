@@ -2,7 +2,7 @@ import from ...extension.env_detect { discover_environments, validate_jac_execut
 import from "fs" { symlinkSync, mkdirSync }
 import from "path" { join }
 import from ..harness { Suite, expect, expect_eq }
-import from .fs_helpers { temp_dir, write_file, fake_venv }
+import from .fs_helpers { temp_dir, write_file, fake_venv, fake_dev_build }
 
 def workspace_paths(envs: list[any]) -> list[str] {
     return sorted([e.path for e in envs if e.kind == "workspace"]);
@@ -20,6 +20,9 @@ def:pub register(suite: Suite) {
     });
     suite.add_case("discovery: a symlinked jac shows up once", lambda -> any {
         return check_symlink_dedup();
+    });
+    suite.add_case("discovery: finds zig-out dev builds as Dev, not Global", lambda -> any {
+        return check_dev_builds();
     });
     suite.add_case("discovery: validates absolute paths and PATH names", lambda -> any {
         return check_validate();
@@ -67,4 +70,13 @@ async def check_validate {
     expect(not await validate_jac_executable(""), "an empty path is invalid");
     expect(await validate_jac_executable("node"), "a name on PATH is valid");
     expect(not await validate_jac_executable("surely-not-a-real-command-xyz"), "an unknown name is invalid");
+}
+
+async def check_dev_builds {
+    ws = temp_dir();
+    top = fake_dev_build(ws, "0.30.3");
+    nested = fake_dev_build(join(ws, "jaseci"), "0.40.3");
+    fake_dev_build(join(ws, "a", "b"), "0.1.0");
+    found = await discover_environments([ws]);
+    expect_eq(sorted([e.path for e in found if e.kind == "dev"]), sorted([top, nested]));
 }
