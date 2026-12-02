@@ -26,6 +26,7 @@ Two lists. The first is bugs in the official extension (`jaseci-labs/jac-vscode`
 | Windows: `Lib/site-packages` dist-info is never checked, so every version needs a subprocess | Checks both layouts |
 | Symlinked installs show up twice in the QuickPick | De-duplicated by real path |
 | With no folder open, discovery walks `process.cwd()`, which is `/` when VS Code starts from the Dock (`src/environment/manager.ts:39`) | Skipped when there's no workspace folder |
+| On Windows a bare `jac` setting is never found: PATH lookup doesn't try `.exe`/PATHEXT, reads only `PATH` (not `Path`), and accepts a folder named `jac` (`src/utils/envDetection.ts:205`) | PATHEXT-aware `which`, both variables, regular files only |
 | A manually entered path isn't marked as "Currently Active" | Marked |
 | `~` shortening uses `startsWith(home)`, so `/Users/bobby` becomes `~by` for user `bob` | Only when followed by a separator |
 
@@ -38,7 +39,7 @@ Two lists. The first is bugs in the official extension (`jaseci-labs/jac-vscode`
 | Serve runs `jac serve`, which no longer exists (now `jac run --serve`) | `src/commands/index.ts:48` | Detects which one the installed jac has |
 | `syntaxHighlightingOnly` needs a window reload | `src/extension.ts:22` | Applied live |
 | A new output channel per LSP restart; a failed start leaves the client set; a "Jac Language Server started!" popup every time | `src/lsp/lsp_manager.ts:28,41` | One channel, client cleared on failure, status bar message |
-| The token inspector makes a new output channel per run and leaves `\r` in tokens | `src/commands/inspectTokenScopes.ts:121` | One channel, CRLF split |
+| The token inspector makes a new output channel per run, leaves `\r` in tokens, and reports tokens with their surrounding spaces (`"  x "` at 1:1-5 instead of `"x"` at 1:3-4) | `src/commands/inspectTokenScopes.ts:74,121` | One channel, CRLF split, trimmed tokens with exact columns |
 | Unquoted file path in the run terminal breaks on spaces | `src/utils/jacRunner.ts` | Shell-aware quoting (bash, zsh, fish, PowerShell, cmd) |
 | Listeners are never disposed | | All go through `context.subscriptions` |
 
