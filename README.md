@@ -1,36 +1,118 @@
-# Jac for VS Code, written in Jac
+<div align="center">
 
-The Jac language extension for VS Code. It does everything the official `jaclang-extension` does, and its whole runtime is written in Jac. The Jac compiler turns it into JavaScript (`jac tool jac2js`), and esbuild bundles that into a single `extension.js`. There is no `package.json` in the repo: `jac.toml` holds the npm dependencies and the VS Code manifest, and the build generates `package.json` from it.
+<img src="assets/icon.png" alt="Jac" width="120" />
+
+# Jac for VS Code
+
+**The Jac language extension for VS Code, written entirely in Jac.**
+
+Highlighting, a language server, Run and Debug, and a live graph visualizer.<br/>
+Every line of the extension is Jac, compiled to JavaScript by the Jac compiler.
+
+[![CI](https://github.com/ThiruvarankanM/jac-vscode-native/actions/workflows/ci.yml/badge.svg)](https://github.com/ThiruvarankanM/jac-vscode-native/actions/workflows/ci.yml)
+![Written in Jac](https://img.shields.io/badge/written%20in-100%25%20Jac-1e415e)
+![Jac](https://img.shields.io/badge/jac-0.40%2B-2b7bb9)
+![VS Code](https://img.shields.io/badge/VS%20Code-1.96%2B-007ACC?logo=visualstudiocode&logoColor=white)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+[Features](#features) · [Compared with the official extension](#compared-with-the-official-extension) · [Debugging](#debugging) · [Building](#building) · [Bugs fixed](docs/BUGS.md)
+
+</div>
+
+---
+
+## Highlights
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 100% Jac
+The extension, its tests, the graph webview and the build script are all Jac. No TypeScript, no hand-written HTML or JS, no `package.json`.
+
+</td>
+<td width="33%" valign="top">
+
+### Debugging
+Breakpoints in `.jac` files with the single `jac` binary, pip installs and on Windows. `"type": "jacdebug"` in `launch.json` works.
+
+</td>
+<td width="33%" valign="top">
+
+### Live graph view
+While paused, see the nodes and edges of your Jac graph for the selected stack frame. It updates in place as you step.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### Environment picker
+Finds every Jac on your machine: global, venv, conda, uv, pipx, pyenv, `jac-<version>` binaries and source builds. Versions load without running `jac`.
+
+</td>
+<td valign="top">
+
+### Language server
+Diagnostics, hover, go-to-definition, completion and formatting from `jac lsp`, plus Lintfix. Can be switched off and on without a reload.
+
+</td>
+<td valign="top">
+
+### neojac support
+Select `neojac` and the language server, Run and Lintfix use it. It is listed in its own section with its own version ranking.
+
+</td>
+</tr>
+</table>
 
 ## Features
 
-- **Syntax highlighting** for `.jac` and `jac.toml`, with icons and language configuration.
-- **Language server**: diagnostics, hover, go-to-definition, completion and formatting from `jac lsp`.
-- **Environment picker**: finds Jac on PATH, in venvs, conda, uv/pipx/pyenv and common install folders, plus side-by-side `jac-<version>` binaries and `zig-out/bin/jac` source builds. Versions load without running `jac`. It shows the version in the status bar and QuickPick, recommends the newest, and lets you type a path or browse to one.
-- **neojac**: if `neojac` is installed it is listed below the jac versions, in its own section (its versions are never compared with jac's). With neojac selected, the language server is `neojac lsp`, Run is `neojac run`, and Lintfix uses neojac's fix-all and formatter. Debug and Serve are jac only.
-- **Run / Serve** the current file in a terminal. Serve uses `jac serve` or `jac run --serve`, whichever your Jac has.
-- **Debugging** with breakpoints in `.jac` files, through the Python Debugger. This works with the single `jac` binary and with pip installs.
-- **Graph visualizer**: while you're paused, a live view of the Jac graph (nodes and edges) for the selected stack frame.
-- **Lintfix**: run `jac/lintfixFormat` from the language server and apply the edits.
-- **Token scope inspector** (developer mode): dumps the TextMate scopes of the current file.
-- **Syntax-highlighting-only mode**: turns the language server off and on live, with no reload.
+| Feature | What you get |
+|---|---|
+| **Syntax highlighting** | `.jac` and `jac.toml`, with file icons, bracket matching and comment toggling |
+| **Language server** | Errors as you type, hover, go-to-definition, completion, formatting |
+| **Environment picker** | Every Jac install on your machine, newest recommended, version in the status bar |
+| **Run / Serve** | Run the current file in a terminal. Serve uses `jac serve` or `jac run --serve`, whichever your Jac has |
+| **Debugging** | Breakpoints, stepping and variables through the Python Debugger |
+| **Graph visualizer** | Live nodes and edges of the Jac graph while paused |
+| **Lintfix** | Fix lint issues and format in one step, even in files with type errors |
+| **Token inspector** | Dump the TextMate scopes of the current file (developer mode) |
+| **Highlighting-only mode** | Turn the language server off and on, no reload needed |
+
+## Compared with the official extension
+
+It does everything the official `jaclang-extension` does and fixes 30 of its bugs. Some of them:
+
+| Official extension | This extension |
+|---|---|
+| Debug fails with the single `jac` binary and on Windows | Launches jac's own interpreter, works on every install |
+| `"type": "jacdebug"` in `launch.json` does nothing | Resolved into a working debug session |
+| Won't activate without the Python extension | The Python Debugger is offered only when you first debug |
+| Graph always shows the top frame and keeps stale nodes | Follows the selected frame and updates in place |
+| vis-network loaded from a CDN with no pinned version or CSP | Bundled locally under a strict CSP |
+| Runs `jac --version` on every install at every startup | Reads versions from jac's cache, no subprocess |
+| `syntaxHighlightingOnly` needs a window reload | Applied live |
+| Lintfix refuses to run on any error | Runs, and warns only about syntax errors |
+
+The full list, with file and line references, is in [docs/BUGS.md](docs/BUGS.md).
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| Jac: Select Environment | Pick the `jac` to use |
-| Jac: Run / Jac: Serve | Run the current file in a terminal |
-| Jac: Debug | Debug the current file with the graph visualizer open |
-| Jac: Visualize Graph | Open the graph visualizer |
-| Jac: Restart Language Server | Restart `jac lsp` |
-| Lintfix Format | Apply lint fixes and format |
-| Jac: Toggle Developer Mode | Show developer commands |
-| Jac: Inspect Token Scopes | Print TextMate scopes (developer mode) |
+| `Jac: Select Environment` | Pick the `jac` to use |
+| `Jac: Run` / `Jac: Serve` | Run the current file in a terminal |
+| `Jac: Debug` | Debug the current file with the graph visualizer open |
+| `Jac: Visualize Graph` | Open the graph visualizer |
+| `Jac: Restart Language Server` | Restart `jac lsp` |
+| `Lintfix Format` | Apply lint fixes and format |
+| `Jac: Toggle Developer Mode` | Show developer commands |
+| `Jac: Inspect Token Scopes` | Print TextMate scopes (developer mode) |
 
 ## Debugging
 
-Press F5 on a `.jac` file, or add this to `launch.json`:
+Press **F5** on a `.jac` file, or add this to `launch.json`:
 
 ```json
 { "type": "jacdebug", "request": "launch", "name": "Jac: Debug Current File", "program": "${file}" }
@@ -48,42 +130,68 @@ Press F5 on a `.jac` file, or add this to `launch.json`:
 
 ## Building
 
-You need Node 20+, Jac 0.40 or newer, and VS Code 1.96+.
+You need Node 20+, Jac 0.40+ and VS Code 1.96+.
 
 ```sh
-jac install                          # npm packages from jac.toml -> .jac/client/node_modules
-jac run scripts/build.jac            # the extension, ready to load -> build/extension/
-jac run scripts/build.jac --package  # minified, plus build/jac.vsix
+jac install                          # npm packages from jac.toml
+jac run scripts/build.jac --package  # builds build/jac.vsix
+code --install-extension build/jac.vsix
 ```
 
-`build/extension/` is exactly what ships: the bundles, a `package.json` generated from `[vscode]` in `jac.toml`, grammars, icons and docs. Point VS Code's Extension Development Host at it to try changes.
+`jac.toml` is the only config file. It holds the npm dependencies, the VS Code manifest and the language configurations, and the build turns it all into a ready-to-ship extension:
 
-## Testing
+```mermaid
+flowchart LR
+    A["extension/*.jac"] -->|jac tool jac2js| B["JavaScript"]
+    B -->|esbuild| C["out/extension.js<br/>out/webview.js"]
+    T["jac.toml"] -->|scripts/build.jac| D["package.json<br/>language configs"]
+    C --> E["build/jac.vsix"]
+    D --> E
+```
+
+<details>
+<summary><b>Testing</b></summary>
+
+<br/>
+
+83 tests: 70 unit tests in plain Node, and 13 integration tests that drive a real VS Code window. They start the language server, stop at a breakpoint and check that the graph panel draws.
 
 ```sh
 jac run scripts/build.jac --tests             # also builds the suites into out/tests
 node out/tests/unit/run_unit.js               # plain Node, with a small vscode stub
-node out/tests/integration/run_integration.js # runs the suite inside VS Code (downloads it unless VSCODE_EXECUTABLE is set)
+node out/tests/integration/run_integration.js # inside VS Code (downloads it unless VSCODE_EXECUTABLE is set)
 ```
-
-The integration runner reads these variables:
 
 | Variable | |
 |---|---|
 | `VSCODE_EXECUTABLE` | Use an installed VS Code instead of downloading one |
 | `JAC_TEST_BIN` | Folder put first on PATH, so the tests use that `jac` |
-| `JAC_TEST_DEBUG_EXTS` | An extensions folder (e.g. `~/.vscode/extensions`). The Python Debugger is linked from it, which turns on the real breakpoint test |
+| `JAC_TEST_DEBUG_EXTS` | An extensions folder (e.g. `~/.vscode/extensions`) to link the Python Debugger from, which turns on the real breakpoint test |
 | `JAC_TEST_INSTALL_DEBUGPY` | Set to `1` to install the Python Debugger into the test instance (what CI does) |
 | `JAC_TEST_EXTENSION` | An unpacked `.vsix` to test, instead of `build/extension` |
 
-## Layout
+</details>
+
+<details>
+<summary><b>Project layout</b></summary>
+
+<br/>
 
 ```
-extension/   the extension, in Jac (webview/ is the visual debugger page script)
+extension/   the extension, in Jac (webview/ is the graph visualizer page)
 tests/       unit + integration suites (Jac), fixture workspace
 scripts/     build.jac
-jac.toml     npm dependencies, the VS Code manifest, language configurations
+jac.toml     npm dependencies, VS Code manifest, language configurations
 syntaxes/    TextMate grammars
+docs/        BUGS.md, CHANGELOG.md
 ```
 
-[BUGS.md](docs/BUGS.md) lists the bugs this rewrite fixes in the official extension, plus the Jac compiler bugs we hit while building it.
+</details>
+
+---
+
+<div align="center">
+
+Built in [Jac](https://www.jac-lang.org/). MIT licensed.
+
+</div>
