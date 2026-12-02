@@ -3,7 +3,7 @@ import from "vscode" {
 }
 import from "fs" { existsSync }
 import from "path" { join, dirname, basename, sep }
-import from .constants { CMD_SELECT_ENV, ENV_STATE_KEY, INSTALL_URL }
+import from .constants { CMD_SELECT_ENV, ENV_STATE_KEY, ENV_HISTORY_KEY, ENV_HISTORY_MAX, INSTALL_URL }
 import from .platform { jac_exe_name, python_exe_name, expand_home, is_absolute_path, tildify, is_windows, home_dir, real_path }
 import from .env_detect { discover_environments, validate_jac_executable, JacEnv }
 import from .env_version { get_jac_version, dev_build_root }
@@ -123,6 +123,28 @@ obj:pub EnvManager {
             await self.auto_select();
         }
         self.update_status_bar();
+        # Fill the version caches now so the first QuickPick opens with every version ready.
+        self.find_choices();
+    }
+
+    # Envs picked in any workspace, so other projects' venvs stay listed.
+    def used_before -> list[str] {
+        store: any = self.context.globalState;
+        return (call_host(store, "get", [ENV_HISTORY_KEY]) or []) if store else [];
+    }
+
+    async def remember_env(env_path: str) {
+        store: any = self.context.globalState;
+        if not store or not is_absolute_path(env_path) {
+            return;
+        }
+        history = [env_path] + [p for p in self.used_before() if p != env_path];
+        await call_host(store, "update", [ENV_HISTORY_KEY, history[:ENV_HISTORY_MAX]]);
+    }
+
+    async def find_choices -> list[EnvChoice] {
+        envs = await discover_environments(workspace_roots(), self.used_before());
+        return sort_by_version(await self.with_versions(envs));
     }
 
     def get_jac_path -> str {
@@ -158,25 +180,17 @@ obj:pub EnvManager {
         return [EnvChoice(env=envs[i], version=versions[i]) for i in range(len(envs))];
     }
 
-    async def best_environment(envs: list[JacEnv]) -> any {
-        if not envs {
-            return None;
-        }
-        return sort_by_version(await self.with_versions(envs))[0];
-    }
-
     async def auto_select {
-        envs = await discover_environments(workspace_roots());
-        if not envs {
+        choices = await self.find_choices();
+        if not choices {
             self.offer_install();
             return;
         }
-        best = await self.best_environment(envs);
-        if best {
-            self.jac_path = best.env.path;
-            self.jac_version = best.version;
-            await call_host(self.context.workspaceState, "update", [ENV_STATE_KEY, best.env.path]);
-        }
+        best = choices[0];
+        self.jac_path = best.env.path;
+        self.jac_version = best.version;
+        await call_host(self.context.workspaceState, "update", [ENV_STATE_KEY, best.env.path]);
+        await self.remember_env(best.env.path);
     }
 
     def offer_install {
@@ -196,6 +210,7 @@ obj:pub EnvManager {
         self.jac_path = env_path;
         self.jac_version = await get_jac_version(env_path);
         await call_host(self.context.workspaceState, "update", [ENV_STATE_KEY, env_path]);
+        await self.remember_env(env_path);
         self.update_status_bar();
         if self.on_change {
             await self.on_change(changed);
@@ -295,8 +310,7 @@ obj:pub EnvManager {
             qp.busy = True;
             qp.show();
 
-            envs = await discover_environments(workspace_roots());
-            choices = sort_by_version(await self.with_versions(envs));
+            choices = await self.find_choices();
             active_path = await self.active_path_in(choices);
             for c in choices {
                 if c.env.path == active_path and c.version and c.version != self.jac_version {
@@ -306,8 +320,8 @@ obj:pub EnvManager {
                 }
             }
             qp.busy = False;
-            if envs {
-                qp.placeholder = f"{len(envs)} environment{'s' if len(envs) > 1 else ''} found";
+            if choices {
+                qp.placeholder = f"{len(choices)} environment{'s' if len(choices) > 1 else ''} found";
             } else {
                 qp.placeholder = "No Jac environments detected";
             }

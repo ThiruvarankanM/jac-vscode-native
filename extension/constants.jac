@@ -1,6 +1,8 @@
 glob:pub TERMINAL_NAME = "Jac Terminal",
          CONFIG_SECTION = "jaclang-extension",
          ENV_STATE_KEY = "jacEnvPath",
+         ENV_HISTORY_KEY = "jacEnvHistory",
+         ENV_HISTORY_MAX = 20,
          INSTALL_URL = "https://www.jac-lang.org/learn/installation/",
          LSP_ID = "jacLanguageServer",
          LSP_NAME = "Jac Language Server";
