@@ -9,6 +9,7 @@ import from .platform {
 
 glob MAX_CONDA_ENVS: int = 30,
      VENV_WALK_DEPTH: int = 2,
+     VERSIONED_RE: any = new(RegExp, "^jac-\\d+\\.\\d+\\.\\d+[\\w.+-]*$"),
      SKIP_DIRS: list[str] = ["node_modules", ".git", "__pycache__", ".jac", "zig-out", ".zig-cache", "zig-cache"];
 
 obj:pub JacEnv {
@@ -73,18 +74,34 @@ async def keep_files(candidates: list[str]) -> list[str] {
     return found;
 }
 
-# Well-known install spots, so a fresh install shows up before PATH is updated.
-async def find_default_binaries -> list[str] {
+# Well-known install folders, so a fresh install shows up before PATH is updated.
+def default_bin_dirs -> list[str] {
     home = home_dir();
     if is_windows() {
         local = env.LOCALAPPDATA or join(home, "AppData", "Local");
-        return await keep_files([join(local, "Programs", "jac", "jac.exe"), join(local, "jac", "bin", "jac.exe")]);
+        return [join(local, "Programs", "jac"), join(local, "jac", "bin")];
     }
-    return await keep_files([join(home, ".local", "bin", "jac"), "/opt/homebrew/bin/jac", "/usr/local/bin/jac"]);
+    return [join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
 }
 
-async def find_in_path -> list[str] {
-    return await keep_files([join(d, jac_exe_name()) for d in path_dirs()]);
+# `jac` plus side-by-side versions kept as jac-0.34.17 (jac-0.34.17.exe).
+async def jacs_in_dir(d: str) -> list[str] {
+    names: list[str] = [];
+    try {
+        names = await readdir(d);
+    } except Exception {
+        return [];
+    }
+    picked = [n for n in names if n == jac_exe_name() or VERSIONED_RE.test(n)];
+    return await keep_files([join(d, n) for n in sorted(picked)]);
+}
+
+async def find_in_dirs(dirs: list[str]) -> list[str] {
+    found: list[str] = [];
+    for d in dirs {
+        found.extend(await jacs_in_dir(d));
+    }
+    return found;
 }
 
 async def find_in_conda -> list[str] {
@@ -126,20 +143,30 @@ async def find_in_home_stores -> list[str] {
     if not home {
         return [];
     }
+    share = join(home, ".local", "share");
     stores = [
-        join(home, ".virtualenvs"), join(home, ".venvs"),
-        join(home, ".local", "share", "virtualenvs"), join(home, ".local", "pipx", "venvs")
+        join(home, ".virtualenvs"), join(home, ".venvs"), join(share, "virtualenvs"),
+        join(home, ".local", "pipx", "venvs"), join(share, "pipx", "venvs"), join(share, "uv", "tools"),
+        # App-private venvs such as ~/.local/share/<tool>/venv.
+        share
     ];
     found: list[str] = [];
     for store in stores {
         found.extend(await walk_for_venvs(store, VENV_WALK_DEPTH));
     }
+    # pyenv versions are full Pythons, not venvs.
+    for d in await subdirs(join(home, ".pyenv", "versions")) {
+        jac = await jac_in_env(d);
+        if jac {
+            found.append(jac);
+        }
+    }
     return found;
 }
 
-# Priority: workspace > dev build > default install > PATH > conda > home venvs.
+# Priority: workspace > dev build > default install > PATH > conda > home venvs > used before.
 # Duplicates are dropped by real path, so a symlink and its target show once.
-async def:pub discover_environments(workspace_roots: list[str]) -> list[JacEnv] {
+async def:pub discover_environments(workspace_roots: list[str], used_before: list[str] = []) -> list[JacEnv] {
     groups: list[any] = [];
     for ws in workspace_roots {
         groups.append(["workspace", await walk_for_venvs(ws, VENV_WALK_DEPTH)]);
@@ -147,10 +174,10 @@ async def:pub discover_environments(workspace_roots: list[str]) -> list[JacEnv] 
     for ws in workspace_roots {
         groups.append(["dev", await find_dev_builds(ws)]);
     }
-    groups.append(["global", await find_default_binaries()]);
-    groups.append(["global", await find_in_path()]);
+    groups.append(["global", await find_in_dirs(default_bin_dirs() + path_dirs())]);
     groups.append(["conda", await find_in_conda()]);
     groups.append(["venv", await find_in_home_stores()]);
+    groups.append(["recent", await keep_files(used_before)]);
 
     envs: list[JacEnv] = [];
     seen: list[str] = [];
