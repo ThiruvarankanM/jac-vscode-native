@@ -17,7 +17,9 @@ def fail(msg: str) -> None {
 
 def jac_sources(folder: str) -> list[str] {
     found: list[str] = [];
-    for (base, _, files) in os.walk(os.path.join(ROOT, folder)) {
+    for (base, dirs, files) in os.walk(os.path.join(ROOT, folder)) {
+        # Fixtures are sample Jac programs opened by the tests, not code to compile.
+        dirs[:] = [d for d in dirs if d != "fixtures"];
         for name in sorted(files) {
             if name.endswith(".jac") {
                 found.append(os.path.join(base, name));
