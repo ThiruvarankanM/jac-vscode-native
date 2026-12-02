@@ -6,7 +6,7 @@ import from "path" { join, dirname, basename, sep }
 import from .constants { CMD_SELECT_ENV, ENV_STATE_KEY, INSTALL_URL }
 import from .platform { jac_exe_name, python_exe_name, expand_home, is_absolute_path, tildify, is_windows, home_dir, real_path }
 import from .env_detect { discover_environments, validate_jac_executable, JacEnv }
-import from .env_version { get_jac_version }
+import from .env_version { get_jac_version, dev_build_root }
 import from .versions { compare_versions }
 import from .host { call_host }
 
@@ -19,6 +19,10 @@ obj:pub EnvChoice {
 }
 
 def:pub env_name(env_path: str) -> str {
+    repo = dev_build_root(env_path);
+    if repo {
+        return basename(repo);
+    }
     m: any = CONDA_NAME_RE.exec(env_path);
     if m {
         return m[1];
@@ -44,10 +48,13 @@ def:pub format_path(env_path: str) -> str {
     return shown;
 }
 
-# A jac outside any venv/conda env is a global install (single binary, brew, pipx shim...).
+# A jac outside any venv/conda env and not a source build is a global install (single binary, brew, pipx shim...).
 def:pub is_global_install(jac_path: str) -> bool {
     if not is_absolute_path(jac_path) {
         return True;
+    }
+    if dev_build_root(jac_path) {
+        return False;
     }
     env_root = dirname(dirname(jac_path));
     return not existsSync(join(env_root, "pyvenv.cfg")) and not existsSync(join(env_root, "conda-meta"));
@@ -391,7 +398,13 @@ obj:pub EnvManager {
     def update_status_bar {
         if self.jac_path {
             version_part = f" ({self.jac_version})" if self.jac_version else "";
-            where = " · Global" if is_global_install(self.jac_path) else f" · {env_name(self.jac_path)}";
+            if is_global_install(self.jac_path) {
+                where = " · Global";
+            } elif dev_build_root(self.jac_path) {
+                where = f" · Dev ({env_name(self.jac_path)})";
+            } else {
+                where = f" · {env_name(self.jac_path)}";
+            }
             self.status_bar.text = f"$(check) Jac{version_part}{where}";
             self.status_bar.tooltip = f"Current: {self.jac_path}\nClick to change";
         } else {
