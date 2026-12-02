@@ -85,12 +85,23 @@ async def:pub real_path(p: str) -> str {
     }
 }
 
+# Windows finds `jac` as jac.exe, jac.cmd, ... using PATHEXT.
+def:pub command_names(name: str) -> list[str] {
+    if not is_windows() or "." in name {
+        return [name];
+    }
+    exts: str = env.PATHEXT or ".COM;.EXE;.BAT;.CMD";
+    return [name + ext.lower() for ext in exts.split(";") if ext];
+}
+
 # Finds a bare command name on PATH, the way a shell would.
 async def:pub which(name: str) -> str | None {
     for d in path_dirs() {
-        candidate = join(d, name);
-        if await is_file(candidate) {
-            return candidate;
+        for candidate_name in command_names(name) {
+            candidate = join(d, candidate_name);
+            if await is_file(candidate) {
+                return candidate;
+            }
         }
     }
     return None;
