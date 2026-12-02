@@ -5,3 +5,4 @@ build/
 *.vsix
 .DS_Store
 __pycache__/
+jac.lock
