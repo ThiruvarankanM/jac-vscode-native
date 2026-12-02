@@ -48,9 +48,9 @@ def write_prelude -> str {
     return write_jac_prelude_file(JS_DIR);
 }
 
-def bundle(entry: str, outfile: str, minify: bool, prelude: str) -> None {
+def bundle(entry_js: str, outfile: str, minify: bool, prelude: str) -> None {
     args = [
-        ESBUILD, entry, "--bundle", f"--outfile={outfile}", "--external:vscode",
+        ESBUILD, entry_js, "--bundle", f"--outfile={outfile}", "--external:vscode",
         f"--alias:@jac/prelude={prelude}", "--log-override:duplicate-object-key=silent",
         "--format=cjs", "--platform=node", "--target=node20", "--log-level=warning"
     ];
@@ -60,7 +60,7 @@ def bundle(entry: str, outfile: str, minify: bool, prelude: str) -> None {
         args.append("--sourcemap");
     }
     if subprocess.run(args, cwd=ROOT).returncode != 0 {
-        fail(f"esbuild could not bundle {entry}");
+        fail(f"esbuild could not bundle {entry_js}");
     }
 }
 
