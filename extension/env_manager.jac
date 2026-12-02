@@ -1,0 +1,371 @@
+import from "vscode" {
+    window, workspace, env as vsenv, Uri, StatusBarAlignment, QuickPickItemKind
+}
+import from "fs" { existsSync }
+import from "path" { join, dirname, basename, sep }
+import from .constants { CMD_SELECT_ENV, ENV_STATE_KEY, INSTALL_URL }
+import from .platform { jac_exe_name, python_exe_name, expand_home, is_absolute_path, tildify, is_windows, home_dir }
+import from .env_detect { discover_environments, validate_jac_executable, JacEnv }
+import from .env_version { get_jac_version }
+import from .versions { compare_versions }
+
+glob CONDA_NAME_RE: any = new(RegExp, "envs[\\/\\\\]([^\\/\\\\]+)"),
+     VENV_NAME_RE: any = new(RegExp, "([^\\/\\\\]*(?:\\.?venv|virtualenv)[^\\/\\\\]*)");
+
+obj:pub EnvChoice {
+    has env: JacEnv,
+        version: any = None;
+}
+
+def:pub env_name(env_path: str) -> str {
+    m: any = CONDA_NAME_RE.exec(env_path);
+    if m {
+        return m[1];
+    }
+    m = VENV_NAME_RE.exec(env_path);
+    if m {
+        return m[1];
+    }
+    parent = basename(dirname(env_path));
+    if parent in ["bin", "Scripts"] {
+        return basename(dirname(dirname(env_path)));
+    }
+    return parent;
+}
+
+# Shortens deep paths: ~/a/.../x/y/jac.
+def:pub format_path(env_path: str) -> str {
+    shown = tildify(env_path);
+    parts = shown.split(sep);
+    if len(parts) > 6 {
+        return sep.join(parts[:2]) + sep + "..." + sep + sep.join(parts[-3:]);
+    }
+    return shown;
+}
+
+# A jac outside any venv/conda env is a global install (single binary, brew, pipx shim...).
+def:pub is_global_install(jac_path: str) -> bool {
+    if not is_absolute_path(jac_path) {
+        return True;
+    }
+    env_root = dirname(dirname(jac_path));
+    return not existsSync(join(env_root, "pyvenv.cfg")) and not existsSync(join(env_root, "conda-meta"));
+}
+
+# Highest version first; envs whose version is unknown go last, in discovery order.
+def:pub sort_by_version(choices: list[EnvChoice]) -> list[EnvChoice] {
+    known: list[EnvChoice] = [];
+    for c in choices {
+        if not c.version {
+            continue;
+        }
+        # Stable insertion: equal versions keep discovery (priority) order.
+        i = len(known);
+        while i > 0 and compare_versions(known[i - 1].version, c.version) < 0 {
+            i -= 1;
+        }
+        known.insert(i, c);
+    }
+    return known + [c for c in choices if not c.version];
+}
+
+def workspace_roots -> list[str] {
+    folders: any = workspace.workspaceFolders or [];
+    # No folder open: scanning cwd would walk "/" in the extension host, so scan nothing.
+    return [f.uri.fsPath for f in folders];
+}
+
+def separator(label: str) -> dict[str, any] {
+    return {"label": label, "kind": QuickPickItemKind.Separator};
+}
+
+def env_item(choice: EnvChoice, active: bool) -> dict[str, any] {
+    kind = choice.env.kind;
+    version_str = f"Jac {choice.version}" if choice.version else "Jac (version unknown)";
+    name = env_name(choice.env.path);
+    name_part = "" if kind == "global" or not name else f" ({name})";
+    return {
+        "label": ("$(check) " if active else "") + version_str + name_part,
+        "description": format_path(choice.env.path) + "  ·  " + kind[0].upper() + kind[1:],
+        "env_path": choice.env.path
+    };
+}
+
+obj:pub EnvManager {
+    has context: any,
+        on_change: any = None,
+        status_bar: any = None,
+        jac_path: any = None,
+        jac_version: any = None;
+
+    def postinit {
+        self.status_bar = window.createStatusBarItem(StatusBarAlignment.Left, 100);
+        self.status_bar.command = CMD_SELECT_ENV;
+        self.context.subscriptions.append(self.status_bar);
+    }
+
+    async def init {
+        self.jac_path = self.context.workspaceState.get(ENV_STATE_KEY);
+        self.update_status_bar();
+        if self.jac_path {
+            self.jac_version = await get_jac_version(self.jac_path);
+        }
+        await self.clear_if_invalid();
+        if not self.jac_path {
+            await self.auto_select();
+        }
+        self.update_status_bar();
+    }
+
+    def get_jac_path -> str {
+        return self.jac_path or jac_exe_name();
+    }
+
+    def get_version -> any {
+        return self.jac_version;
+    }
+
+    # pip/venv installs ship a python next to jac; the single binary embeds its own.
+    def get_python_path -> any {
+        if self.jac_path and is_absolute_path(self.jac_path) {
+            sibling = join(dirname(self.jac_path), python_exe_name());
+            if existsSync(sibling) {
+                return sibling;
+            }
+        }
+        return None;
+    }
+
+    async def clear_if_invalid {
+        if self.jac_path and not await validate_jac_executable(self.jac_path) {
+            self.jac_path = None;
+            self.jac_version = None;
+            await self.context.workspaceState.update(ENV_STATE_KEY, None);
+            self.update_status_bar();
+        }
+    }
+
+    async def with_versions(envs: list[JacEnv]) -> list[EnvChoice] {
+        versions: any = await Promise.all([get_jac_version(e.path) for e in envs]);
+        return [EnvChoice(env=envs[i], version=versions[i]) for i in range(len(envs))];
+    }
+
+    async def best_environment(envs: list[JacEnv]) -> any {
+        if not envs {
+            return None;
+        }
+        return sort_by_version(await self.with_versions(envs))[0];
+    }
+
+    async def auto_select {
+        envs = await discover_environments(workspace_roots());
+        if not envs {
+            self.offer_install();
+            return;
+        }
+        best = await self.best_environment(envs);
+        if best {
+            self.jac_path = best.env.path;
+            self.jac_version = best.version;
+            await self.context.workspaceState.update(ENV_STATE_KEY, best.env.path);
+        }
+    }
+
+    def offer_install {
+        window.showInformationMessage(
+            "No Jac environment found. Install Jac to enable IntelliSense.", "Install Jac", "Select Manually"
+        ).then(lambda (action: any) -> None {
+            if action == "Install Jac" {
+                vsenv.openExternal(Uri.parse(INSTALL_URL));
+            } elif action == "Select Manually" {
+                self.prompt_environment_selection();
+            }
+        });
+    }
+
+    async def select_environment(env_path: str) {
+        changed = env_path != self.jac_path;
+        self.jac_path = env_path;
+        self.jac_version = await get_jac_version(env_path);
+        await self.context.workspaceState.update(ENV_STATE_KEY, env_path);
+        self.update_status_bar();
+        if self.on_change {
+            await self.on_change(changed);
+        }
+    }
+
+    def build_items(choices: list[EnvChoice]) -> list[dict[str, any]] {
+        items: list[dict[str, any]] = [];
+        active = None;
+        for c in choices {
+            if c.env.path == self.jac_path {
+                active = c;
+            }
+        }
+        if self.jac_path and not active {
+            # A manually entered path is not in discovery results but is still the active one.
+            active = EnvChoice(env=JacEnv(path=self.jac_path, kind="manual"), version=self.jac_version);
+        }
+        if active {
+            items.append(separator("Currently Active"));
+            items.append(env_item(active, True));
+        }
+        ranked = [c for c in choices if c.version];
+        recommended = ranked[0] if ranked else None;
+        if recommended and active and active.version and compare_versions(recommended.version, active.version) <= 0 {
+            recommended = None;
+        }
+        if recommended and active and recommended.env.path == active.env.path {
+            recommended = None;
+        }
+        if recommended {
+            items.append(separator("Recommended"));
+            items.append(env_item(recommended, False));
+        }
+        others = [
+            c for c in choices
+            if c.env.path != self.jac_path and not (recommended and c.env.path == recommended.env.path)
+        ];
+        if others {
+            items.append(separator("Other Environments"));
+            for c in others {
+                items.append(env_item(c, False));
+            }
+        }
+        items.append(separator("Add"));
+        items.append({"label": "$(add) Enter interpreter path...", "description": "Manually specify the path to a Jac executable", "env_path": "manual"});
+        items.append({"label": "$(folder-opened) Browse...", "description": "Browse for Jac executable using file picker", "env_path": "browse"});
+        return items;
+    }
+
+    def pick(qp: any) -> any {
+        return new(Promise, lambda (resolve: any) {
+            qp.onDidAccept(lambda {
+                resolve(qp.selectedItems[0]);
+                qp.hide();
+            });
+            qp.onDidHide(lambda { resolve(None); });
+        });
+    }
+
+    async def prompt_environment_selection {
+        try {
+            await self.clear_if_invalid();
+            qp: any = window.createQuickPick();
+            if self.jac_path {
+                ver = self.jac_version or "unknown version";
+                qp.title = f"Jac Environment · currently: {ver} ({env_name(self.jac_path)})";
+            } else {
+                qp.title = "Select Jac Environment";
+            }
+            qp.placeholder = "Searching for Jac environments...";
+            qp.matchOnDescription = True;
+            qp.ignoreFocusOut = True;
+            qp.busy = True;
+            qp.show();
+
+            envs = await discover_environments(workspace_roots());
+            choices = sort_by_version(await self.with_versions(envs));
+            qp.busy = False;
+            if envs {
+                qp.placeholder = f"{len(envs)} environment{'s' if len(envs) > 1 else ''} found";
+            } else {
+                qp.placeholder = "No Jac environments detected";
+            }
+            qp.items = self.build_items(choices);
+            choice: any = await self.pick(qp);
+            qp.dispose();
+
+            target = choice.env_path if choice else None;
+            if target == "manual" {
+                await self.handle_manual_entry();
+            } elif target == "browse" {
+                await self.handle_browse();
+            } elif target {
+                await self.select_environment(target);
+            }
+            if not self.jac_path and choices {
+                await self.select_environment(choices[0].env.path);
+                return;
+            }
+            self.update_status_bar();
+        } except Exception as e {
+            self.update_status_bar();
+            window.showErrorMessage(f"Error finding Jac environments: {e}");
+        }
+    }
+
+    async def handle_manual_entry {
+        entered: any = await window.showInputBox({
+            "prompt": "Enter the path to the Jac executable",
+            "placeHolder": "C:\\path\\to\\jac.exe" if is_windows() else "/path/to/jac",
+            "ignoreFocusOut": True,
+            "validateInput": lambda (value: any) -> any {
+                text: str = value or "";
+                if not text.strip() {
+                    return "Path cannot be empty";
+                }
+                if not is_absolute_path(expand_home(text)) {
+                    return "Please enter an absolute path";
+                }
+                return None;
+            }
+        });
+        if not entered {
+            return;
+        }
+        path = expand_home(entered);
+        if await validate_jac_executable(path) {
+            await self.select_environment(path);
+            window.showInformationMessage(f"Jac environment set to: {format_path(path)}");
+            return;
+        }
+        action: any = await window.showErrorMessage(f"Not a Jac executable: {path}", "Retry", "Browse");
+        if action == "Retry" {
+            await self.handle_manual_entry();
+        } elif action == "Browse" {
+            await self.handle_browse();
+        }
+    }
+
+    async def handle_browse {
+        filters = {"Executable Files": ["exe"], "All Files": ["*"]} if is_windows() else {"All Files": ["*"]};
+        picked: any = await window.showOpenDialog({
+            "canSelectFiles": True,
+            "canSelectFolders": False,
+            "canSelectMany": False,
+            "openLabel": "Select Jac Executable",
+            "filters": filters,
+            "defaultUri": Uri.file(home_dir() or "/"),
+            "title": "Select Jac Executable"
+        });
+        if not picked or len(picked) == 0 {
+            return;
+        }
+        path: str = picked[0].fsPath;
+        if await validate_jac_executable(path) {
+            await self.select_environment(path);
+            window.showInformationMessage(f"Jac environment set to: {format_path(path)}");
+            return;
+        }
+        action: any = await window.showErrorMessage("Not a valid Jac executable.", "Try Again", "Enter Path Manually");
+        if action == "Try Again" {
+            await self.handle_browse();
+        } elif action == "Enter Path Manually" {
+            await self.handle_manual_entry();
+        }
+    }
+
+    def update_status_bar {
+        if self.jac_path {
+            version_part = f" ({self.jac_version})" if self.jac_version else "";
+            where = " · Global" if is_global_install(self.jac_path) else f" · {env_name(self.jac_path)}";
+            self.status_bar.text = f"$(check) Jac{version_part}{where}";
+            self.status_bar.tooltip = f"Current: {self.jac_path}\nClick to change";
+        } else {
+            self.status_bar.text = "$(warning) Jac: No Env";
+            self.status_bar.tooltip = "No Jac environment selected - Click to select";
+        }
+        self.status_bar.show();
+    }
+}
