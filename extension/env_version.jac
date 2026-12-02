@@ -1,14 +1,23 @@
-import from "path" { join, dirname }
-import from "fs/promises" { readdir, stat }
-import from .platform { is_windows, file_exists }
+import from "path" { join, dirname, basename }
+import from "process" { env }
+import from "buffer" { Buffer }
+import from "fs/promises" { readdir, stat, readFile, writeFile, mkdir, open }
+import from .platform { is_windows, file_exists, home_dir }
 import from .proc { run_file }
 import from .versions { parse_version_output }
 
 glob DIST_PREFIX: str = "jaclang-",
-     DIST_SUFFIX: str = ".dist-info";
+     DIST_SUFFIX: str = ".dist-info",
+     TOML_VERSION_RE: any = new(RegExp, "^version\\s*=\\s*\"([^\"]+)\"", "m"),
+     TRAILER_SIZE: int = 80,
+     TRAILER_MAGIC: str = "JACBIN01",
+     VERSION_TIMEOUT_MS: int = 30000;
 
 # path -> {"mtime": number, "version": str | None}, so the QuickPick does not re-spawn every jac.
 glob version_cache: dict[str, any] = {};
+
+# Binary hash -> version, kept on disk so a restart needs no subprocess.
+glob memo: any = None;
 
 def dist_info_version(entries: list[str]) -> any {
     for name in entries {
@@ -53,8 +62,93 @@ async def:pub version_from_dist_info(jac_path: str) -> any {
 }
 
 async def:pub version_from_binary(jac_path: str) -> any {
-    r: any = await run_file(jac_path, ["--version"], 15000);
+    r: any = await run_file(jac_path, ["--version"], VERSION_TIMEOUT_MS);
     return parse_version_output(r.stdout + "\n" + r.stderr);
+}
+
+# A source build at <repo>/zig-out/bin/jac; returns <repo>.
+def:pub dev_build_root(jac_path: str) -> any {
+    bin_dir = dirname(jac_path);
+    out_dir = dirname(bin_dir);
+    if basename(bin_dir) == "bin" and basename(out_dir) == "zig-out" {
+        return dirname(out_dir);
+    }
+    return None;
+}
+
+# A dev binary keeps the version it was built with; the repo's jac.toml has the live one.
+async def:pub version_from_jac_toml(repo: str) -> any {
+    try {
+        text: str = await readFile(join(repo, "jac.toml"), "utf-8");
+        m: any = TOML_VERSION_RE.exec(text);
+        return m[1] if m else None;
+    } except Exception {
+        return None;
+    }
+}
+
+# Release binaries end with JACBIN01 | payload_len u64 | sha256 hex; the first 16 hex chars identify the build.
+async def:pub binary_hash(jac_path: str) -> any {
+    fh: any = None;
+    try {
+        fh = await open(jac_path, "r");
+        info: any = await fh.stat();
+        if info.size < TRAILER_SIZE {
+            return None;
+        }
+        buf: any = Buffer.alloc(TRAILER_SIZE);
+        await fh.read(buf, 0, TRAILER_SIZE, info.size - TRAILER_SIZE);
+        if buf.toString("latin1", 0, 8) != TRAILER_MAGIC {
+            return None;
+        }
+        return buf.toString("latin1", 16, 32);
+    } except Exception {
+        return None;
+    } finally {
+        if fh {
+            await fh.close();
+        }
+    }
+}
+
+def memo_file -> str {
+    base: str = env.XDG_CACHE_HOME or join(home_dir(), ".cache");
+    return join(base, "jac-vscode", "versions.json");
+}
+
+async def load_memo -> any {
+    if memo == None {
+        try {
+            memo = JSON.parse(await readFile(memo_file(), "utf-8"));
+        } except Exception {
+            memo = {};
+        }
+    }
+    return memo;
+}
+
+async def remember(hash: str, version: str) {
+    data = await load_memo();
+    data[hash] = version;
+    try {
+        await mkdir(dirname(memo_file()), {"recursive": True});
+        await writeFile(memo_file(), JSON.stringify(data));
+    } except Exception {}
+}
+
+async def release_version(jac_path: str) -> any {
+    hash = await binary_hash(jac_path);
+    if hash {
+        data = await load_memo();
+        if data[hash] {
+            return data[hash];
+        }
+    }
+    version = await version_from_binary(jac_path);
+    if hash and version {
+        await remember(hash, version);
+    }
+    return version;
 }
 
 async def mtime_of(p: str) -> float {
@@ -67,12 +161,19 @@ async def mtime_of(p: str) -> float {
 }
 
 async def:pub get_jac_version(jac_path: str) -> any {
+    repo = dev_build_root(jac_path);
+    if repo {
+        live = await version_from_jac_toml(repo);
+        if live {
+            return live;
+        }
+    }
     mtime = await mtime_of(jac_path);
     cached: any = version_cache.get(jac_path);
     if cached and cached["mtime"] == mtime and cached["version"] {
         return cached["version"];
     }
-    version = await version_from_dist_info(jac_path) or await version_from_binary(jac_path);
+    version = await version_from_dist_info(jac_path) or await release_version(jac_path);
     version_cache[jac_path] = {"mtime": mtime, "version": version};
     return version;
 }
@@ -81,4 +182,5 @@ def:pub clear_version_cache -> None {
     for k in list(version_cache.keys()) {
         del version_cache[k];
     }
+    memo = None;
 }
