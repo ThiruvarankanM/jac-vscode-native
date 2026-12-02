@@ -1,11 +1,24 @@
-import from ...extension.env_manager { env_name, sort_by_version, EnvChoice }
+import from ...extension.env_manager { env_name, sort_by_version, EnvChoice, EnvManager }
 import from ...extension.env_detect { JacEnv }
 import from ...extension.platform { tildify, home_dir }
 import from "path" { join }
-import from ..harness { Suite, expect_eq }
+import from "fs" { symlinkSync, utimesSync }
+import from ..harness { Suite, expect, expect_eq }
+import from .fs_helpers { temp_dir, write_file, fake_venv }
 
 def choice(path: str, version: any) -> EnvChoice {
     return EnvChoice(env=JacEnv(path=path, kind="test"), version=version);
+}
+
+def manager(saved: any = None) -> EnvManager {
+    state = {"get": lambda (k: any) -> any { return saved; }, "update": lambda (k: any, v: any) -> any { return Promise.resolve(None); }};
+    m = EnvManager(context={"subscriptions": [], "workspaceState": state});
+    m.jac_path = saved;
+    return m;
+}
+
+def labels(items: list[any]) -> list[str] {
+    return [i["label"] for i in items];
 }
 
 def:pub register(suite: Suite) {
@@ -25,4 +38,50 @@ def:pub register(suite: Suite) {
         expect_eq(tildify(join(home, "x", "jac")), join("~", "x", "jac"));
         expect_eq(tildify(home + "x/jac"), home + "x/jac");
     });
+    suite.add_case("env: QuickPick lists the active env once, then a newer one as recommended", lambda {
+        m = manager("/a/bin/jac");
+        m.jac_version = "0.39.0";
+        items = m.build_items(sort_by_version([choice("/a/bin/jac", "0.39.0"), choice("/b/bin/jac", "0.40.3"), choice("/c/bin/jac", None)]));
+        expect_eq(labels(items)[0], "Currently Active");
+        expect(labels(items)[1].startswith("$(check) Jac 0.39.0"), "active first");
+        expect_eq(labels(items)[2], "Recommended");
+        expect(labels(items)[3].startswith("Jac 0.40.3"), "newer one recommended");
+        expect_eq(len([l for l in labels(items) if "0.39.0" in l]), 1, "active listed once");
+    });
+    suite.add_case("env: no recommendation when the active env is already the newest", lambda {
+        m = manager("/b/bin/jac");
+        items = m.build_items(sort_by_version([choice("/a/bin/jac", "0.39.0"), choice("/b/bin/jac", "0.40.3")]));
+        expect("Recommended" not in labels(items), "no Recommended section");
+    });
+    suite.add_case("env: a saved symlink matches the discovered real file", lambda -> any {
+        return check_symlink_active();
+    });
+    suite.add_case("env: refresh_version picks up an upgraded jac", lambda -> any {
+        return check_refresh();
+    });
+}
+
+async def check_symlink_active {
+    ws = temp_dir();
+    real = fake_venv(join(ws, "env"));
+    link = join(ws, "jac-link");
+    symlinkSync(real, link);
+    m = manager(link);
+    choices = [choice(real, "0.40.3")];
+    active = await m.active_path_in(choices);
+    expect_eq(active, real);
+    items = m.build_items(choices, active);
+    expect_eq(len([l for l in labels(items) if "0.40.3" in l]), 1, "listed once");
+    expect("Other Environments" not in labels(items), "not repeated under Other");
+}
+
+async def check_refresh {
+    jac = write_file(join(temp_dir(), "jac"), "#!/bin/sh\necho 'jac 0.40.3'\n", True);
+    m = manager(jac);
+    await m.refresh_version();
+    expect_eq(m.jac_version, "0.40.3");
+    write_file(jac, "#!/bin/sh\necho 'jac 0.41.0'\n", True);
+    utimesSync(jac, 5000, 5000);
+    await m.refresh_version();
+    expect_eq(m.jac_version, "0.41.0");
 }
