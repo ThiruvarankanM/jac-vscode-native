@@ -68,6 +68,9 @@ async def:pub run {
     suite.add_case("debug stops at a breakpoint and the Jac graph can be read", lambda -> any {
         return check_debugging();
     });
+    suite.add_case("a jacdebug launch.json entry with ${file} debugs the open file", lambda -> any {
+        return check_launch_config();
+    });
 
     failures = await suite.run_all();
     if failures {
@@ -193,7 +196,37 @@ async def check_debugging {
         expect(len(data.nodes) >= 3, f"expected root + 2 cities, got {len(data.nodes)} nodes");
         expect(len(data.edges) >= 2, f"expected 2 edges, got {len(data.edges)}");
     } finally {
-        await debug.stopDebugging();
-        debug.removeBreakpoints(debug.breakpoints);
+        await end_debugging();
+    }
+}
+
+async def end_debugging {
+    await debug.stopDebugging();
+    debug.removeBreakpoints(debug.breakpoints);
+    await wait_for(lambda -> any { return not debug.activeDebugSession; }, 20000, 200);
+}
+
+# What F5 does with a launch.json entry: VS Code hands {"type": "jacdebug", "program": "${file}"} to our provider.
+async def check_launch_config {
+    if not extensions.getExtension("ms-python.debugpy") {
+        print("      (skipped: ms-python.debugpy is not installed in the test instance)");
+        return;
+    }
+    doc = await open_doc("graph.jac");
+    line = [i for i in range(doc.lineCount) if "graph ready" in doc.lineAt(i).text][0];
+    debug.addBreakpoints([new(SourceBreakpoint, new(Location, doc.uri, new(Position, line, 0)))]);
+    config = {"type": "jacdebug", "request": "launch", "name": "Jac: launch.json", "program": "${file}"};
+    try {
+        started = await debug.startDebugging(workspace.workspaceFolders[0], config);
+        expect(started, "startDebugging returned false");
+        stopped = await wait_for(lambda -> any { return bool(debug.activeStackItem); }, 90000, 500);
+        expect(stopped, "debugger never stopped at the breakpoint");
+        session: any = debug.activeDebugSession;
+        expect_eq(session.type, "debugpy", "resolved session type");
+        expect_eq(session.name, "Jac: launch.json", "keeps the launch.json name");
+        frame: any = debug.activeStackItem;
+        expect_eq(frame.frameId != None, True, "paused on a stack frame");
+    } finally {
+        await end_debugging();
     }
 }
