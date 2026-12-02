@@ -15,6 +15,10 @@ def:pub jac_exe_name() -> str {
     return "jac.exe" if is_windows() else "jac";
 }
 
+def:pub neojac_exe_name() -> str {
+    return "neojac.exe" if is_windows() else "neojac";
+}
+
 def:pub python_exe_name() -> str {
     return "python.exe" if is_windows() else "python";
 }

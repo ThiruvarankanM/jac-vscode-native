@@ -1,8 +1,8 @@
 glob ANSI_RE: any = new(RegExp, "\\u001b\\[[0-9;]*m", "g");
 # Old banner: "Version:  0.16.7".
 glob BANNER_RE: any = new(RegExp, "Version:\\s*v?([0-9]+(?:\\.[0-9]+)+[0-9A-Za-z.+\\-]*)");
-# Current one-liner: "jac 0.37.2  (Darwin arm64)".
-glob LINE_RE: any = new(RegExp, "(?:^|\\n)\\s*jac\\s+v?([0-9]+(?:\\.[0-9]+)+[0-9A-Za-z.+\\-]*)", "i");
+# Current one-liner: "jac 0.37.2  (Darwin arm64)", or "neojac 0.5.6 (macos-aarch64, ...)".
+glob LINE_RE: any = new(RegExp, "(?:^|\\n)\\s*(?:neo)?jac\\s+v?([0-9]+(?:\\.[0-9]+)+[0-9A-Za-z.+\\-]*)", "i");
 glob PRE_RE: any = new(RegExp, "^([0-9]+(?:\\.[0-9]+)*)(?:[.\\-_]?(a|alpha|b|beta|c|rc|pre|preview|dev)[.\\-_]?([0-9]*))?", "i");
 glob LEADING_V_RE: any = new(RegExp, "^v", "i");
 

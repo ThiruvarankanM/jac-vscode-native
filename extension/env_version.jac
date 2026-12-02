@@ -66,6 +66,11 @@ async def:pub version_from_binary(jac_path: str) -> any {
     return parse_version_output(r.stdout + "\n" + r.stderr);
 }
 
+# neojac is a separate compiler with its own version series: never ranked against jac.
+def:pub is_neojac(jac_path: str) -> bool {
+    return basename(jac_path).lower().startswith("neojac");
+}
+
 # A source build at <repo>/zig-out/bin/jac; returns <repo>.
 def:pub dev_build_root(jac_path: str) -> any {
     bin_dir = dirname(jac_path);
@@ -169,13 +174,25 @@ async def:pub version_from_rt_cache(hash: str) -> any {
     return None;
 }
 
+# Keyed by the trailer hash; binaries without one (neojac) by path, size and mtime.
 async def release_version(jac_path: str) -> any {
     hash = await binary_hash(jac_path);
-    if hash {
-        data = await load_memo();
-        if data[hash] {
-            return data[hash];
+    key = hash;
+    if not key {
+        try {
+            info: any = await stat(jac_path);
+            key = f"{jac_path}|{info.size}|{info.mtimeMs}";
+        } except Exception {
+            key = None;
         }
+    }
+    if key {
+        data = await load_memo();
+        if data[key] {
+            return data[key];
+        }
+    }
+    if hash {
         cached = await version_from_rt_cache(hash);
         if cached {
             await remember(hash, cached);
@@ -183,8 +200,8 @@ async def release_version(jac_path: str) -> any {
         }
     }
     version = await version_from_binary(jac_path);
-    if hash and version {
-        await remember(hash, version);
+    if key and version {
+        await remember(key, version);
     }
     return version;
 }
