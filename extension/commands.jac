@@ -70,6 +70,7 @@ obj:pub Commands {
             window.showWarningMessage("The Jac Language Server is off because syntax-highlighting-only mode is enabled.");
             return False;
         }
+        await self.env_manager.refresh_version();
         ok = await window.withProgress(
             {"location": ProgressLocation.Notification, "title": "Restarting Jac Language Server..."},
             lambda -> any { return self.lsp.restart(); }
