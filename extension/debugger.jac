@@ -1,4 +1,4 @@
-import from "vscode" { window, workspace, debug, commands }
+import from "vscode" { window, workspace, debug, commands, extensions }
 import from "path" { delimiter }
 import from .proc { run_file }
 import from .constants { CMD_SELECT_ENV }
@@ -18,7 +18,22 @@ glob PROBE_SCRIPT: str = (
     + "print(json.dumps({'python': next((x for x in c if os.path.isfile(x)), None), 'path': [x for x in sys.path if x]}))\n"
 );
 
-glob probe_cache: dict[str, any] = {};
+glob probe_cache: dict[str, any] = {},
+     DEBUGPY_EXT: str = "ms-python.debugpy";
+
+# Only debugging needs the Python Debugger extension, so we ask for it here instead of requiring it up front.
+async def:pub ensure_debugpy -> bool {
+    if extensions.getExtension(DEBUGPY_EXT) {
+        return True;
+    }
+    choice = await window.showWarningMessage(
+        "Debugging Jac needs the Python Debugger extension (ms-python.debugpy).", "Install"
+    );
+    if choice == "Install" {
+        await commands.executeCommand("workbench.extensions.installExtension", DEBUGPY_EXT);
+    }
+    return False;
+}
 
 def:pub parse_probe(output: str) -> any {
     lines = [l for l in (output or "").split("\n") if l.strip().startswith("{")];
@@ -73,6 +88,9 @@ def:pub build_debug_config(file: str, runtime: DebugRuntime) -> dict[str, any] {
 }
 
 async def:pub debug_file(env_manager: any, doc: any) -> bool {
+    if not await ensure_debugpy() {
+        return False;
+    }
     runtime = await resolve_runtime(env_manager.get_jac_path(), env_manager.get_python_path());
     if not runtime {
         window.showErrorMessage(
@@ -94,6 +112,9 @@ obj:pub JacDebugProvider {
     has env_manager: any;
 
     async def resolveDebugConfiguration(folder: any, config: any, token: any) -> any {
+        if not await ensure_debugpy() {
+            return None;
+        }
         program: str = config.program or "";
         if not program {
             editor: any = window.activeTextEditor;

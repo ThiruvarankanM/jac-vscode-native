@@ -260,9 +260,6 @@
       }
     ]
   },
-  "extensionDependencies": [
-    "ms-python.python"
-  ],
   "scripts": {
     "build": "jac run scripts/build.jac",
     "build:tests": "jac run scripts/build.jac --tests",
