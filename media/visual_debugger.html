@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src {{cspSource}} data:; style-src {{cspSource}} 'unsafe-inline'; script-src 'nonce-{{nonce}}';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jac Visual Debugger</title>
+    <script nonce="{{nonce}}" src="{{visUri}}"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; overflow: hidden; background: var(--vscode-editor-background); }
+      #home {
+        position: absolute; inset: 0; display: flex; flex-direction: column; gap: 0.5em;
+        justify-content: center; align-items: center; text-align: center; padding: 1em;
+        font-family: var(--vscode-font-family); color: var(--vscode-descriptionForeground);
+      }
+      #home h1 { font-size: 1.6em; color: #f1982a; }
+      #status { font-size: 0.95em; max-width: 40em; }
+      #mynetwork { width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="home">
+      <h1>Jac Graph Visualizer</h1>
+      <p id="status">Start debugging a Jac file and pause at a breakpoint to see its graph.</p>
+    </div>
+    <div id="mynetwork"></div>
+
+    <script nonce="{{nonce}}">
+      let network = null;
+      let nodes = null;
+      let edges = null;
+
+      const home = document.getElementById("home");
+      const statusText = document.getElementById("status");
+      const container = document.getElementById("mynetwork");
+
+      const fg = getComputedStyle(document.body).getPropertyValue("--vscode-editor-foreground") || "#ccc";
+
+      const edgeKey = (e) => e.from + "->" + e.to + ":" + (e.label || "");
+
+      function showHome(message) {
+        home.style.display = "flex";
+        if (message) statusText.textContent = message;
+      }
+
+      function destroyGraph() {
+        if (network !== null) {
+          network.destroy();
+          network = null;
+        }
+        nodes = null;
+        edges = null;
+      }
+
+      function newGraph(data) {
+        destroyGraph();
+        home.style.display = "none";
+        nodes = new vis.DataSet(data.nodes || []);
+        edges = new vis.DataSet((data.edges || []).map((e) => ({ id: edgeKey(e), ...e })));
+        network = new vis.Network(container, { nodes, edges }, {
+          nodes: { font: { color: fg } },
+          edges: { arrows: "to", font: { color: fg, strokeWidth: 0 } },
+        });
+      }
+
+      function updateGraph(data) {
+        if (network === null) {
+          newGraph(data);
+          return;
+        }
+        home.style.display = "none";
+        const seenNodes = new Set();
+        for (const n of data.nodes || []) {
+          seenNodes.add(n.id);
+          nodes.update(n);
+        }
+        nodes.remove(nodes.getIds().filter((id) => !seenNodes.has(id)));
+        const seenEdges = new Set();
+        for (const e of data.edges || []) {
+          const id = edgeKey(e);
+          seenEdges.add(id);
+          edges.update({ id, ...e });
+        }
+        edges.remove(edges.getIds().filter((id) => !seenEdges.has(id)));
+        network.stabilize();
+      }
+
+      window.addEventListener("message", (event) => {
+        const message = event.data || {};
+        if (message.command === "init") {
+          newGraph(message.data);
+        } else if (message.command === "update") {
+          updateGraph(message.data);
+        } else if (message.command === "clear") {
+          destroyGraph();
+          showHome("Debug session ended.");
+        } else if (message.command === "status") {
+          if (network === null) showHome(message.text);
+        }
+      });
+    </script>
+  </body>
+</html>
