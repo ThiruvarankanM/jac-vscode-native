@@ -1,6 +1,7 @@
 import from ...extension.env_detect { discover_environments, validate_jac_executable, jac_in_env }
 import from "fs" { symlinkSync, mkdirSync }
-import from "path" { join }
+import from "path" { join, delimiter }
+import from "process" { env }
 import from ..harness { Suite, expect, expect_eq }
 import from .fs_helpers { temp_dir, write_file, fake_venv, fake_dev_build }
 
@@ -23,6 +24,15 @@ def:pub register(suite: Suite) {
     });
     suite.add_case("discovery: finds zig-out dev builds as Dev, not Global", lambda -> any {
         return check_dev_builds();
+    });
+    suite.add_case("discovery: side-by-side jac-<version> binaries on PATH", lambda -> any {
+        return check_versioned();
+    });
+    suite.add_case("discovery: uv/pipx tools, app venvs and pyenv under home", lambda -> any {
+        return check_home_stores();
+    });
+    suite.add_case("discovery: envs used before are listed as recent", lambda -> any {
+        return check_used_before();
     });
     suite.add_case("discovery: validates absolute paths and PATH names", lambda -> any {
         return check_validate();
@@ -79,4 +89,44 @@ async def check_dev_builds {
     fake_dev_build(join(ws, "a", "b"), "0.1.0");
     found = await discover_environments([ws]);
     expect_eq(sorted([e.path for e in found if e.kind == "dev"]), sorted([top, nested]));
+}
+
+async def with_env(key: str, value: str, body: any) -> any {
+    old = env[key];
+    env[key] = value;
+    try {
+        return await body();
+    } finally {
+        env[key] = old;
+    }
+}
+
+async def check_versioned {
+    bin = temp_dir();
+    jac = write_file(join(bin, "jac"), "#!/bin/sh\n", True);
+    old = write_file(join(bin, "jac-0.34.17"), "#!/bin/sh\n", True);
+    write_file(join(bin, "jac-helper"), "#!/bin/sh\n", True);
+    write_file(join(bin, "jachammer"), "#!/bin/sh\n", True);
+    found = await with_env("PATH", bin + delimiter + env.PATH, lambda -> any { return discover_environments([]); });
+    paths = [e.path for e in found];
+    expect(jac in paths and old in paths, "jac and jac-0.34.17");
+    expect(join(bin, "jac-helper") not in paths and join(bin, "jachammer") not in paths, "only jac-<version>");
+}
+
+async def check_home_stores {
+    home = temp_dir();
+    uv = fake_venv(join(home, ".local", "share", "uv", "tools", "jaclang"));
+    app = fake_venv(join(home, ".local", "share", "jaccoder", "venv"));
+    pyenv = write_file(join(home, ".pyenv", "versions", "3.12.4", "bin", "jac"), "#!/bin/sh\n", True);
+    found = await with_env("HOME", home, lambda -> any { return discover_environments([]); });
+    paths = [e.path for e in found];
+    expect(uv in paths, "uv tool");
+    expect(app in paths, "~/.local/share/<app>/venv");
+    expect(pyenv in paths, "pyenv version");
+}
+
+async def check_used_before {
+    other_project = fake_venv(join(temp_dir(), ".venv"));
+    found = await discover_environments([], [other_project, join(temp_dir(), "gone", "jac")]);
+    expect_eq([e.path for e in found if e.kind == "recent"], [other_project], "kept only if it still exists");
 }
