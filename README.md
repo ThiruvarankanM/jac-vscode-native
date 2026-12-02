@@ -69,6 +69,7 @@ The integration runner reads these variables:
 | `VSCODE_EXECUTABLE` | Use an installed VS Code instead of downloading one |
 | `JAC_TEST_BIN` | Folder put first on PATH, so the tests use that `jac` |
 | `JAC_TEST_DEBUG_EXTS` | An extensions folder (e.g. `~/.vscode/extensions`). The Python Debugger is linked from it, which turns on the real breakpoint test |
+| `JAC_TEST_INSTALL_DEBUGPY` | Set to `1` to install the Python Debugger into the test instance (what CI does) |
 | `JAC_TEST_EXTENSION` | An unpacked `.vsix` to test, instead of the repo |
 
 ## Layout
