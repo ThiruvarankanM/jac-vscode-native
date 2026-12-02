@@ -28,6 +28,9 @@
     "vscode": "^1.96.0"
   },
   "main": "./out/extension.js",
+  "activationEvents": [
+    "onDebugResolve:jacdebug"
+  ],
   "contributes": {
     "configuration": {
       "type": "object",
@@ -175,25 +178,38 @@
       {
         "type": "jacdebug",
         "label": "Jac Debug",
+        "languages": [
+          "jac"
+        ],
         "configurationAttributes": {
           "launch": {
             "required": [],
             "properties": {
               "program": {
                 "type": "string",
-                "description": "Path to the Jac executable",
-                "default": "${command:extension.jaclang-extension.getJacPath}"
+                "description": "Jac file to debug. Defaults to the active editor's file.",
+                "default": "${file}"
               },
               "args": {
                 "type": "array",
-                "description": "Command line arguments passed to the program",
                 "items": {
                   "type": "string"
                 },
-                "default": [
-                  "run",
-                  "${file}"
-                ]
+                "description": "Extra arguments passed after `jac run <program>`.",
+                "default": []
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Working directory for the program.",
+                "default": "${workspaceFolder}"
+              },
+              "env": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Extra environment variables.",
+                "default": {}
               },
               "console": {
                 "enum": [
@@ -201,28 +217,28 @@
                   "integratedTerminal",
                   "externalTerminal"
                 ],
-                "description": "Where to launch the debug target",
+                "description": "Where to launch the debug target.",
                 "default": "integratedTerminal"
               },
               "justMyCode": {
                 "type": "boolean",
-                "description": "Enable/disable debugging just the user's code",
+                "description": "Only step through your own code.",
                 "default": true
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Pause on the first line.",
+                "default": false
               }
             }
           }
         },
         "initialConfigurations": [
           {
-            "type": "debugpy",
+            "type": "jacdebug",
             "request": "launch",
             "name": "Jac: Debug Current File",
-            "python": "${command:extension.jaclang-extension.getPythonPath}",
-            "program": "${command:extension.jaclang-extension.getJacPath}",
-            "args": [
-              "run",
-              "${file}"
-            ],
+            "program": "${file}",
             "console": "integratedTerminal",
             "justMyCode": true
           }
@@ -230,17 +246,12 @@
         "configurationSnippets": [
           {
             "label": "Jac: Debug Current File",
-            "description": "Debug the currently active Jac file",
+            "description": "Debug the active Jac file",
             "body": {
-              "type": "debugpy",
+              "type": "jacdebug",
               "request": "launch",
               "name": "Jac: Debug Current File",
-              "python": "${command:extension.jaclang-extension.getPythonPath}",
-              "program": "${command:extension.jaclang-extension.getJacPath}",
-              "args": [
-                "run",
-                "${file}"
-              ],
+              "program": "${file}",
               "console": "integratedTerminal",
               "justMyCode": true
             }

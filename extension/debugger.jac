@@ -88,3 +88,41 @@ async def:pub debug_file(env_manager: any, doc: any) -> bool {
     folder = workspace.getWorkspaceFolder(doc.uri);
     return await debug.startDebugging(folder, build_debug_config(doc.uri.fsPath, runtime));
 }
+
+# Lets launch.json say {"type": "jacdebug", "program": "${file}"}; F5 on a .jac file with no launch.json also lands here.
+obj:pub JacDebugProvider {
+    has env_manager: any;
+
+    async def resolveDebugConfiguration(folder: any, config: any, token: any) -> any {
+        program: str = config.program or "";
+        if not program {
+            editor: any = window.activeTextEditor;
+            if not editor or editor.document.languageId != "jac" {
+                window.showErrorMessage("Open a Jac file to debug, or set \"program\" in launch.json.");
+                return None;
+            }
+            program = editor.document.uri.fsPath;
+        }
+        runtime = await resolve_runtime(self.env_manager.get_jac_path(), self.env_manager.get_python_path());
+        if not runtime {
+            window.showErrorMessage(f"Could not find the Python interpreter behind {self.env_manager.get_jac_path()}.");
+            return None;
+        }
+        resolved = build_debug_config(program, runtime);
+        resolved["name"] = config.name or resolved["name"];
+        resolved["args"] = ["run", program] + (config.args or []);
+        for key in ["cwd", "console", "justMyCode", "stopOnEntry"] {
+            if config[key] != None {
+                resolved[key] = config[key];
+            }
+        }
+        if config.env {
+            resolved["env"] = {**(resolved.get("env") or {}), **config.env};
+        }
+        return resolved;
+    }
+}
+
+def:pub register_debug_provider(context: any, env_manager: any) {
+    context.subscriptions.append(debug.registerDebugConfigurationProvider("jacdebug", JacDebugProvider(env_manager=env_manager)));
+}
