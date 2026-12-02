@@ -28,6 +28,9 @@ def:pub register(suite: Suite) {
     suite.add_case("discovery: side-by-side jac-<version> binaries on PATH", lambda -> any {
         return check_versioned();
     });
+    suite.add_case("discovery: neojac and neojac-<version> next to jac", lambda -> any {
+        return check_neojac();
+    });
     suite.add_case("discovery: uv/pipx tools, app venvs and pyenv under home", lambda -> any {
         return check_home_stores();
     });
@@ -129,4 +132,15 @@ async def check_used_before {
     other_project = fake_venv(join(temp_dir(), ".venv"));
     found = await discover_environments([], [other_project, join(temp_dir(), "gone", "jac")]);
     expect_eq([e.path for e in found if e.kind == "recent"], [other_project], "kept only if it still exists");
+}
+
+async def check_neojac {
+    bin = temp_dir();
+    neo = write_file(join(bin, "neojac"), "#!/bin/sh\n", True);
+    old = write_file(join(bin, "neojac-0.5.5"), "#!/bin/sh\n", True);
+    write_file(join(bin, "neojack"), "#!/bin/sh\n", True);
+    found = await with_env("PATH", bin + delimiter + env.PATH, lambda -> any { return discover_environments([]); });
+    paths = [e.path for e in found];
+    expect(neo in paths and old in paths, "neojac and neojac-0.5.5");
+    expect(join(bin, "neojack") not in paths, "only exact names");
 }

@@ -78,6 +78,39 @@ def:pub register(suite: Suite) {
     suite.add_case("env: QuickPick title, active item and status bar agree (issue #102)", lambda -> any {
         return check_picker_sync();
     });
+    suite.add_case("env: jac versions on top, neojac below, each ranked on its own", lambda {
+        order = [c.env.path for c in sort_by_version([
+            choice("/n/neojac", "0.5.6"), choice("/a/bin/jac", "0.37.2"), choice("/n/neojac-0.5.5", "0.5.5"),
+            choice("/b/bin/jac", "0.40.3"), choice("/u/bin/jac", None)
+        ])];
+        expect_eq(order, ["/b/bin/jac", "/a/bin/jac", "/n/neojac", "/n/neojac-0.5.5", "/u/bin/jac"]);
+    });
+    suite.add_case("env: neojac sits in its own section and is never recommended over jac", lambda {
+        m = manager("/a/bin/jac");
+        m.jac_version = "0.40.3";
+        items = m.build_items(sort_by_version([choice("/a/bin/jac", "0.40.3"), choice("/n/neojac", "9.0.0")]));
+        expect_eq(labels(items)[:4], ["Currently Active", "$(check) Jac 0.40.3 (a)", "neojac", "neojac 9.0.0 (n)"]);
+        expect("Recommended" not in labels(items), "a big neojac number is not a newer jac");
+    });
+    suite.add_case("env: with neojac active, a newer neojac is recommended, jac is listed above it", lambda {
+        m = manager("/n/neojac-0.5.5");
+        m.jac_version = "0.5.5";
+        items = m.build_items(sort_by_version([
+            choice("/n/neojac-0.5.5", "0.5.5"), choice("/n/neojac", "0.5.6"), choice("/a/bin/jac", "0.40.3")
+        ]));
+        expect_eq(labels(items), [
+            "Currently Active", "$(check) neojac 0.5.5 (n)", "Recommended", "neojac 0.5.6 (n)",
+            "Other Environments", "Jac 0.40.3 (a)", "Add",
+            "$(add) Enter interpreter path...", "$(folder-opened) Browse..."
+        ]);
+    });
+    suite.add_case("env: status bar and title name neojac", lambda {
+        m = manager("/home/u/.local/bin/neojac");
+        m.jac_version = "0.5.6";
+        m.update_status_bar();
+        expect_eq(m.status_bar.text, "$(check) neojac (0.5.6) · Global");
+        expect_eq(m.picker_title("0.5.6"), "Jac Environment · currently: neojac 0.5.6 (.local)");
+    });
     suite.add_case("env: a picked env is listed in every other workspace", lambda -> any {
         return check_history();
     });
