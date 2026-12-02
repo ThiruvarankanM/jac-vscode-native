@@ -1,14 +1,16 @@
-import from "vscode" { window, workspace, commands, languages, WorkspaceEdit, DiagnosticSeverity, ProgressLocation }
+import from "vscode" { window, workspace, commands, languages, WorkspaceEdit, DiagnosticSeverity, ProgressLocation, Range }
 import from .constants {
     CMD_RUN_FILE, CMD_SERVE_FILE, CMD_DEBUG_FILE, CMD_SELECT_ENV, CMD_TOGGLE_DEV_MODE,
     CMD_RESTART_LSP, CMD_GET_JAC_PATH, CMD_GET_PYTHON_PATH, CMD_VISUALIZE, CMD_INSPECT_SCOPES, CMD_LINTFIX_FORMAT
 }
-import from .host { get_setting, update_setting, setting_target }
+import from .host { get_setting, update_setting, setting_target, call_host }
+import from .env_version { is_neojac }
 import from .runner { run_in_terminal, serve_args, active_jac_file }
-import from .debugger { debug_file, resolve_runtime }
+import from .debugger { debug_file, resolve_runtime, refuse_neojac }
 import from .token_inspector { TokenInspector }
 
-glob LINTFIX_REQUEST: str = "jac/lintfixFormat";
+glob LINTFIX_REQUEST: str = "jac/lintfixFormat",
+     METHOD_NOT_FOUND: int = -32601;
 
 obj:pub Commands {
     has context: any,
@@ -41,10 +43,17 @@ obj:pub Commands {
 
     async def serve -> bool {
         jac_path = self.env_manager.get_jac_path();
+        if is_neojac(jac_path) {
+            window.showInformationMessage("neojac serves a project's app, not a single file: run `neojac dev <app>` in the project.");
+            return False;
+        }
         return await run_in_terminal(jac_path, await serve_args(jac_path));
     }
 
     async def debug -> bool {
+        if refuse_neojac(self.env_manager.get_jac_path()) {
+            return False;
+        }
         doc: any = await active_jac_file();
         if not doc {
             return False;
@@ -93,9 +102,16 @@ obj:pub Commands {
             return False;
         }
         doc = editor.document;
+        if is_neojac(self.env_manager.get_jac_path()) {
+            return await self.fix_all_and_format(editor);
+        }
         try {
             raw: any = await client.sendRequest(LINTFIX_REQUEST, {"textDocument": {"uri": str(doc.uri)}});
         } except Exception as e {
+            err: any = e;
+            if err.code == METHOD_NOT_FOUND {
+                return await self.fix_all_and_format(editor);
+            }
             window.showErrorMessage(f"Lintfix failed: {e}");
             return False;
         }
@@ -110,6 +126,35 @@ obj:pub Commands {
         ws_edit = new(WorkspaceEdit);
         ws_edit.set(doc.uri, edits);
         return await workspace.applyEdit(ws_edit);
+    }
+
+    # For servers without jac/lintfixFormat (neojac): their own fix-all code actions, then formatting.
+    async def fix_all_and_format(editor: any) -> bool {
+        doc = editor.document;
+        changed = False;
+        whole = doc.validateRange(new(Range, 0, 0, doc.lineCount, 0));
+        actions: any = await commands.executeCommand("vscode.executeCodeActionProvider", doc.uri, whole, "source.fixAll") or [];
+        for action in actions {
+            if action.edit {
+                changed = await workspace.applyEdit(action.edit) or changed;
+            }
+            if action.command {
+                await call_host(commands, "executeCommand", [action.command.command] + list(action.command.arguments or []));
+                changed = True;
+            }
+        }
+        options = {"tabSize": editor.options.tabSize, "insertSpaces": editor.options.insertSpaces};
+        edits: any = await commands.executeCommand("vscode.executeFormatDocumentProvider", doc.uri, options) or [];
+        real = [e for e in edits if doc.getText(e.range) != e.newText];
+        if real {
+            ws_edit = new(WorkspaceEdit);
+            ws_edit.set(doc.uri, real);
+            changed = await workspace.applyEdit(ws_edit) or changed;
+        }
+        if not changed and self.has_errors(doc) {
+            window.showWarningMessage("Lintfix made no changes. Fix the syntax errors in this file first.");
+        }
+        return changed;
     }
 
     def has_errors(doc: any) -> bool {
