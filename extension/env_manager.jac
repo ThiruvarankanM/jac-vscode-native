@@ -4,7 +4,7 @@ import from "vscode" {
 import from "fs" { existsSync }
 import from "path" { join, dirname, basename, sep }
 import from .constants { CMD_SELECT_ENV, ENV_STATE_KEY, INSTALL_URL }
-import from .platform { jac_exe_name, python_exe_name, expand_home, is_absolute_path, tildify, is_windows, home_dir }
+import from .platform { jac_exe_name, python_exe_name, expand_home, is_absolute_path, tildify, is_windows, home_dir, real_path }
 import from .env_detect { discover_environments, validate_jac_executable, JacEnv }
 import from .env_version { get_jac_version }
 import from .versions { compare_versions }
@@ -195,11 +195,34 @@ obj:pub EnvManager {
         }
     }
 
-    def build_items(choices: list[EnvChoice]) -> list[dict[str, any]] {
+    # Re-reads the active version, e.g. after `jac update --self` or a pip upgrade.
+    async def refresh_version {
+        if self.jac_path {
+            self.jac_version = await get_jac_version(self.jac_path);
+        }
+        self.update_status_bar();
+    }
+
+    # The saved path may be a symlink to a discovered one (or the reverse); match on the real file.
+    async def active_path_in(choices: list[EnvChoice]) -> any {
+        if not self.jac_path {
+            return None;
+        }
+        target = await real_path(self.jac_path);
+        for c in choices {
+            if c.env.path == self.jac_path or await real_path(c.env.path) == target {
+                return c.env.path;
+            }
+        }
+        return self.jac_path;
+    }
+
+    def build_items(choices: list[EnvChoice], active_path: any = None) -> list[dict[str, any]] {
         items: list[dict[str, any]] = [];
+        current = active_path or self.jac_path;
         active = None;
         for c in choices {
-            if c.env.path == self.jac_path {
+            if c.env.path == current {
                 active = c;
             }
         }
@@ -225,7 +248,7 @@ obj:pub EnvManager {
         }
         others = [
             c for c in choices
-            if c.env.path != self.jac_path and not (recommended and c.env.path == recommended.env.path)
+            if c.env.path != current and not (recommended and c.env.path == recommended.env.path)
         ];
         if others {
             items.append(separator("Other Environments"));
@@ -267,13 +290,21 @@ obj:pub EnvManager {
 
             envs = await discover_environments(workspace_roots());
             choices = sort_by_version(await self.with_versions(envs));
+            active_path = await self.active_path_in(choices);
+            for c in choices {
+                if c.env.path == active_path and c.version and c.version != self.jac_version {
+                    self.jac_version = c.version;
+                    self.update_status_bar();
+                    qp.title = f"Jac Environment · currently: {c.version} ({env_name(self.jac_path)})";
+                }
+            }
             qp.busy = False;
             if envs {
                 qp.placeholder = f"{len(envs)} environment{'s' if len(envs) > 1 else ''} found";
             } else {
                 qp.placeholder = "No Jac environments detected";
             }
-            qp.items = self.build_items(choices);
+            qp.items = self.build_items(choices, active_path);
             choice: any = await self.pick(qp);
             qp.dispose();
 
