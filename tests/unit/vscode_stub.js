@@ -1,6 +1,12 @@
 // Minimal stand-in for the `vscode` module so pure logic can be unit tested in plain Node.
 const noop = () => ({ dispose() {} });
 exports.window = { terminals: [], createOutputChannel: () => ({ appendLine() {}, clear() {}, show() {}, dispose() {} }), createStatusBarItem: () => ({ show() {}, hide() {}, dispose() {} }), showErrorMessage: async () => undefined, showWarningMessage: async () => undefined, showInformationMessage: async () => undefined };
+// The QuickPick closes as soon as it is shown; the last one is kept for assertions.
+exports.window.createQuickPick = () => {
+  const qp = { items: [], selectedItems: [], show() {}, hide() {}, dispose() {}, onDidAccept: noop, onDidHide: (cb) => { setTimeout(cb, 0); return { dispose() {} }; } };
+  exports.window.lastQuickPick = qp;
+  return qp;
+};
 exports.workspace = { workspaceFolders: undefined, getConfiguration: () => ({ get: (_k, d) => d, update: async () => {}, inspect: () => undefined }), onDidChangeConfiguration: noop };
 exports.commands = { registerCommand: noop, executeCommand: async () => undefined };
 exports.debug = { registerDebugConfigurationProvider: noop, startDebugging: async () => true, onDidStartDebugSession: noop, onDidChangeActiveStackItem: noop, onDidTerminateDebugSession: noop };

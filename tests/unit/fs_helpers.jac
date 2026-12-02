@@ -20,3 +20,9 @@ def:pub fake_venv(folder: str) -> str {
     write_file(join(folder, "pyvenv.cfg"), "home = /usr/bin\n");
     return write_file(join(folder, "bin", "jac"), "#!/bin/sh\n", True);
 }
+
+# A source-built jac at <repo>/zig-out/bin/jac whose jac.toml says `version`; returns the jac path.
+def:pub fake_dev_build(repo: str, version: str, binary_says: str = "0.0.1") -> str {
+    write_file(join(repo, "jac.toml"), f"[project]\nname = \"jaclang\"\nversion = \"{version}\"\n");
+    return write_file(join(repo, "zig-out", "bin", "jac"), f"#!/bin/sh\necho 'jac {binary_says}'\n", True);
+}
