@@ -30,7 +30,8 @@ Two lists. The first is bugs in the official extension (`jaseci-labs/jac-vscode`
 | A manually entered path isn't marked as "Currently Active" | Marked |
 | QuickPick title and status bar show a stale version while the list shows the new one (issue #102) | Title and status bar re-synced from the list once versions load |
 | A source build (`zig-out/bin/jac`) reports the version it was built with, not the repo's `jac.toml`, and is labelled "Global" (issue #102) | Live `jac.toml` version, labelled Dev with the repo name |
-| Every window start runs `jac --version` on every install | Versions remembered in `~/.cache/jac-vscode/versions.json` by the binary's `JACBIN01` trailer hash |
+| Every window start runs `jac --version` on every install | Version read from jac's runtime cache (`rt/<hash16>/site/jaclang-*.dist-info`, both cache layouts, `~/Library/Caches/jac` on macOS), then remembered in `~/.cache/jac-vscode/versions.json`, keyed by the binary's `JACBIN01` trailer hash |
+| Older side-by-side binaries (`jac-0.34.17`), uv/pipx/pyenv installs and app venvs are never listed | Discovered |
 | `jac --version` timeout too short on a cold first run (official PR #101 raises it) | 30s |
 | `~` shortening uses `startsWith(home)`, so `/Users/bobby` becomes `~by` for user `bob` | Only when followed by a separator |
 
