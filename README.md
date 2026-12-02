@@ -86,4 +86,4 @@ jac.toml     npm dependencies, the VS Code manifest, language configurations
 syntaxes/    TextMate grammars
 ```
 
-[BUGS.md](BUGS.md) lists the bugs this rewrite fixes in the official extension, plus the Jac compiler bugs we hit while building it.
+[BUGS.md](docs/BUGS.md) lists the bugs this rewrite fixes in the official extension, plus the Jac compiler bugs we hit while building it.

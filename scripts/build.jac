@@ -96,16 +96,16 @@ def copy_vendor -> None {
 }
 
 glob STATIC_FILES = [
-    "assets", "syntaxes", "README.md", "CHANGELOG.md", "LICENSE"
+    "assets", "syntaxes", "README.md", "docs/CHANGELOG.md", "LICENSE"
 ];
 
 def copy_static -> None {
     for name in STATIC_FILES {
         src = os.path.join(ROOT, name);
         if os.path.isdir(src) {
-            shutil.copytree(src, os.path.join(STAGE, name));
+            shutil.copytree(src, os.path.join(STAGE, os.path.basename(name)));
         } else {
-            shutil.copyfile(src, os.path.join(STAGE, name));
+            shutil.copyfile(src, os.path.join(STAGE, os.path.basename(name)));
         }
     }
 }
