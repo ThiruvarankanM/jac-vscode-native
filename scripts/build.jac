@@ -112,7 +112,7 @@ with entry {
         # Unit tests run in plain Node, where `vscode` resolves to this stub.
         stub_dir = os.path.join(ROOT, "out", "tests", "unit", "node_modules", "vscode");
         os.makedirs(stub_dir, exist_ok=True);
-        shutil.copyfile(os.path.join(ROOT, "tests", "unit", "vscode_stub.js"), os.path.join(stub_dir, "index.js"));
+        bundle(os.path.join(JS_DIR, "tests", "unit", "vscode_stub.js"), os.path.join(stub_dir, "index.js"), False, prelude);
     }
     copy_vendor();
     print("built out/extension.js");
