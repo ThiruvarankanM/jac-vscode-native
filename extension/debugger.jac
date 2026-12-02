@@ -2,6 +2,7 @@ import from "vscode" { window, workspace, debug, commands, extensions }
 import from "path" { delimiter }
 import from .proc { run_file }
 import from .constants { CMD_SELECT_ENV }
+import from .env_version { is_neojac }
 
 obj:pub DebugRuntime {
     has python: str,
@@ -64,6 +65,9 @@ async def:pub embedded_runtime(jac_path: str) -> any {
 }
 
 async def:pub resolve_runtime(jac_path: str, python_path: any) -> any {
+    if is_neojac(jac_path) {
+        return None;
+    }
     if python_path {
         return DebugRuntime(python=python_path);
     }
@@ -87,7 +91,26 @@ def:pub build_debug_config(file: str, runtime: DebugRuntime) -> dict[str, any] {
     return config;
 }
 
+# neojac builds native programs, which the Python Debugger can't step through.
+def:pub refuse_neojac(jac_path: str) -> bool {
+    if not is_neojac(jac_path) {
+        return False;
+    }
+    window.showWarningMessage(
+        "Debugging works with jac only: neojac compiles to native code, which the Python Debugger can't step through.",
+        "Select Environment"
+    ).then(lambda (action: any) -> None {
+        if action {
+            commands.executeCommand(CMD_SELECT_ENV);
+        }
+    });
+    return True;
+}
+
 async def:pub debug_file(env_manager: any, doc: any) -> bool {
+    if refuse_neojac(env_manager.get_jac_path()) {
+        return False;
+    }
     if not await ensure_debugpy() {
         return False;
     }
@@ -112,6 +135,9 @@ obj:pub JacDebugProvider {
     has env_manager: any;
 
     async def resolveDebugConfiguration(folder: any, config: any, token: any) -> any {
+        if refuse_neojac(self.env_manager.get_jac_path()) {
+            return None;
+        }
         if not await ensure_debugpy() {
             return None;
         }
