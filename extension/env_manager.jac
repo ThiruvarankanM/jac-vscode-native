@@ -6,7 +6,7 @@ import from "path" { join, dirname, basename, sep }
 import from .constants { CMD_SELECT_ENV, ENV_STATE_KEY, ENV_HISTORY_KEY, ENV_HISTORY_MAX, INSTALL_URL }
 import from .platform { jac_exe_name, python_exe_name, expand_home, is_absolute_path, tildify, is_windows, home_dir, real_path }
 import from .env_detect { discover_environments, validate_jac_executable, JacEnv }
-import from .env_version { get_jac_version, dev_build_root }
+import from .env_version { get_jac_version, dev_build_root, is_neojac }
 import from .versions { compare_versions }
 import from .host { call_host }
 
@@ -60,8 +60,19 @@ def:pub is_global_install(jac_path: str) -> bool {
     return not existsSync(join(env_root, "pyvenv.cfg")) and not existsSync(join(env_root, "conda-meta"));
 }
 
-# Highest version first; envs whose version is unknown go last, in discovery order.
+def:pub product_name(env_path: str) -> str {
+    return "neojac" if is_neojac(env_path) else "Jac";
+}
+
+# jac first, then neojac (separate version series), each highest version first; unknown versions last.
 def:pub sort_by_version(choices: list[EnvChoice]) -> list[EnvChoice] {
+    jac_first = rank_versions([c for c in choices if not is_neojac(c.env.path)]);
+    neojac = rank_versions([c for c in choices if is_neojac(c.env.path)]);
+    known = [c for c in jac_first + neojac if c.version];
+    return known + [c for c in choices if not c.version];
+}
+
+def rank_versions(choices: list[EnvChoice]) -> list[EnvChoice] {
     known: list[EnvChoice] = [];
     for c in choices {
         if not c.version {
@@ -74,7 +85,7 @@ def:pub sort_by_version(choices: list[EnvChoice]) -> list[EnvChoice] {
         }
         known.insert(i, c);
     }
-    return known + [c for c in choices if not c.version];
+    return known;
 }
 
 def workspace_roots -> list[str] {
@@ -89,7 +100,8 @@ def separator(label: str) -> dict[str, any] {
 
 def env_item(choice: EnvChoice, active: bool) -> dict[str, any] {
     kind = choice.env.kind;
-    version_str = f"Jac {choice.version}" if choice.version else "Jac (version unknown)";
+    product = product_name(choice.env.path);
+    version_str = f"{product} {choice.version}" if choice.version else f"{product} (version unknown)";
     name = env_name(choice.env.path);
     name_part = "" if kind == "global" or not name else f" ({name})";
     return {
@@ -256,7 +268,9 @@ obj:pub EnvManager {
             items.append(separator("Currently Active"));
             items.append(env_item(active, True));
         }
-        ranked = [c for c in choices if c.version];
+        # Recommend within the active product: a neojac version says nothing about jac's.
+        prefer_neojac = is_neojac(active.env.path) if active else False;
+        ranked = [c for c in choices if c.version and is_neojac(c.env.path) == prefer_neojac];
         recommended = ranked[0] if ranked else None;
         if recommended and active and active.version and compare_versions(recommended.version, active.version) <= 0 {
             recommended = None;
@@ -272,16 +286,26 @@ obj:pub EnvManager {
             c for c in choices
             if c.env.path != current and not (recommended and c.env.path == recommended.env.path)
         ];
-        if others {
-            items.append(separator("Other Environments"));
-            for c in others {
-                items.append(env_item(c, False));
+        for (title, group) in [
+            ("Other Environments", [c for c in others if not is_neojac(c.env.path)]),
+            ("neojac", [c for c in others if is_neojac(c.env.path)])
+        ] {
+            if group {
+                items.append(separator(title));
+                for c in group {
+                    items.append(env_item(c, False));
+                }
             }
         }
         items.append(separator("Add"));
         items.append({"label": "$(add) Enter interpreter path...", "description": "Manually specify the path to a Jac executable", "env_path": "manual"});
         items.append({"label": "$(folder-opened) Browse...", "description": "Browse for Jac executable using file picker", "env_path": "browse"});
         return items;
+    }
+
+    def picker_title(version: str) -> str {
+        product = "neojac " if is_neojac(self.jac_path) else "";
+        return f"Jac Environment · currently: {product}{version} ({env_name(self.jac_path)})";
     }
 
     def pick(qp: any) -> any {
@@ -299,8 +323,7 @@ obj:pub EnvManager {
             await self.clear_if_invalid();
             qp: any = window.createQuickPick();
             if self.jac_path {
-                ver = self.jac_version or "unknown version";
-                qp.title = f"Jac Environment · currently: {ver} ({env_name(self.jac_path)})";
+                qp.title = self.picker_title(self.jac_version or "unknown version");
             } else {
                 qp.title = "Select Jac Environment";
             }
@@ -316,7 +339,7 @@ obj:pub EnvManager {
                 if c.env.path == active_path and c.version and c.version != self.jac_version {
                     self.jac_version = c.version;
                     self.update_status_bar();
-                    qp.title = f"Jac Environment · currently: {c.version} ({env_name(self.jac_path)})";
+                    qp.title = self.picker_title(c.version);
                 }
             }
             qp.busy = False;
@@ -419,7 +442,7 @@ obj:pub EnvManager {
             } else {
                 where = f" · {env_name(self.jac_path)}";
             }
-            self.status_bar.text = f"$(check) Jac{version_part}{where}";
+            self.status_bar.text = f"$(check) {product_name(self.jac_path)}{version_part}{where}";
             self.status_bar.tooltip = f"Current: {self.jac_path}\nClick to change";
         } else {
             self.status_bar.text = "$(warning) Jac: No Env";
