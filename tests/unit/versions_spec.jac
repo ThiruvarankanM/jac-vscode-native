@@ -5,6 +5,10 @@ def:pub register(suite: Suite) {
     suite.add_case("versions: parses the current one-line banner", lambda {
         expect_eq(parse_version_output("jac 0.40.3  (Darwin arm64)\n"), "0.40.3");
     });
+    suite.add_case("versions: parses the neojac banner", lambda {
+        expect_eq(parse_version_output("neojac 0.5.6 (macos-aarch64, bede92e3ce4b)\n"), "0.5.6");
+        expect_eq(parse_version_output("notjac 1.0.0\n"), None);
+    });
     suite.add_case("versions: parses the old multi-line banner", lambda {
         expect_eq(parse_version_output("Welcome to Jac!\nVersion:  0.16.7\n"), "0.16.7");
     });

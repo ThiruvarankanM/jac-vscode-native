@@ -41,6 +41,9 @@ def:pub register(suite: Suite) {
     suite.add_case("version: release binary hash read from its trailer", lambda -> any {
         return check_trailer();
     });
+    suite.add_case("version: a binary with no trailer (neojac) is remembered too", lambda -> any {
+        return check_memo_no_trailer();
+    });
     suite.add_case("version: read from jac's runtime cache, old and new layouts", lambda -> any {
         return check_rt_cache();
     });
@@ -126,4 +129,17 @@ async def check_rt_cache {
     } finally {
         del env.JAC_CACHE_HOME;
     }
+}
+
+async def check_memo_no_trailer {
+    clear_version_cache();
+    neo = fake_jac_printing(join(temp_dir(), "neojac"), "neojac 0.5.6 (macos-aarch64, bede92e3ce4b)");
+    utimesSync(neo, 3000, 3000);
+    expect_eq(await get_jac_version(neo), "0.5.6");
+    clear_version_cache();
+    fake_jac_printing(neo, "neojac 9.9.9 (macos-aarch64, bede92e3ce4b)");
+    utimesSync(neo, 3000, 3000);
+    expect_eq(await get_jac_version(neo), "0.5.6", "same path, size and mtime: answered from disk");
+    utimesSync(neo, 4000, 4000);
+    expect_eq(await get_jac_version(neo), "9.9.9", "a changed binary is asked again");
 }
