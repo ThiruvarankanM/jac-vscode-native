@@ -12,9 +12,17 @@ def choice(path: str, version: any) -> EnvChoice {
     return EnvChoice(env=JacEnv(path=path, kind="test"), version=version);
 }
 
-def manager(saved: any = None) -> EnvManager {
+def memento(initial: dict[str, any]) -> any {
+    data: any = initial;
+    return {
+        "get": lambda (k: any) -> any { return data[k]; },
+        "update": lambda (k: any, v: any) -> any { data[k] = v; return Promise.resolve(None); }
+    };
+}
+
+def manager(saved: any = None, history: any = None) -> EnvManager {
     state = {"get": lambda (k: any) -> any { return saved; }, "update": lambda (k: any, v: any) -> any { return Promise.resolve(None); }};
-    m = EnvManager(context={"subscriptions": [], "workspaceState": state});
+    m = EnvManager(context={"subscriptions": [], "workspaceState": state, "globalState": memento({"jacEnvHistory": history})});
     m.jac_path = saved;
     return m;
 }
@@ -70,6 +78,9 @@ def:pub register(suite: Suite) {
     suite.add_case("env: QuickPick title, active item and status bar agree (issue #102)", lambda -> any {
         return check_picker_sync();
     });
+    suite.add_case("env: a picked env is listed in every other workspace", lambda -> any {
+        return check_history();
+    });
     suite.add_case("env: refresh_version picks up an upgraded jac", lambda -> any {
         return check_refresh();
     });
@@ -117,4 +128,16 @@ async def check_picker_sync {
     expect_eq(qp.title, "Jac Environment · currently: 0.30.3 (jaseci)");
     expect_eq(active, ["$(check) Jac 0.30.3 (jaseci)"]);
     expect_eq(m.status_bar.text, "$(check) Jac (0.30.3) · Dev (jaseci)");
+}
+
+async def check_history {
+    a = fake_venv(join(temp_dir(), ".venv"));
+    b = fake_venv(join(temp_dir(), ".venv"));
+    m = manager(None, [a]);
+    await m.select_environment(b);
+    await m.select_environment(a);
+    expect_eq(m.used_before(), [a, b], "most recent first, no duplicates");
+    choices = await manager(None, m.used_before()).find_choices();
+    listed = [c.env.path for c in choices];
+    expect(a in listed and b in listed, "both listed with no workspace open");
 }
