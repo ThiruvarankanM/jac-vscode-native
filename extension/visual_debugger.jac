@@ -43,7 +43,7 @@ obj:pub VisualDebugger {
         subs = self.context.subscriptions;
         subs.append(commands.registerCommand(CMD_VISUALIZE, lambda { self.open(); }));
         subs.append(debug.onDidStartDebugSession(lambda (s: any) { self.refresh(s, "init"); }));
-        subs.append(debug.onDidChangeActiveStackItem(lambda (item: any) { self.refresh(item.session if item else None, "update"); }));
+        subs.append(debug.onDidChangeActiveStackItem(lambda (item: any) { self.refresh(item.session if item else None, "update", item); }));
         subs.append(debug.onDidTerminateDebugSession(lambda (s: any) { self.post({"command": "clear"}); }));
     }
 
@@ -83,13 +83,13 @@ obj:pub VisualDebugger {
         }
     }
 
-    async def refresh(session: any, command: str) {
+    async def refresh(session: any, command: str, item: any = None) {
         if not self.panel or not session or session.type not in PYTHON_DEBUG_TYPES or self.busy {
             return;
         }
         self.busy = True;
         try {
-            data = await self.graph_data(session);
+            data = await self.graph_data(session, item.frameId if item else None);
             if data {
                 self.post({"command": command, "data": data});
             }
@@ -110,12 +110,16 @@ obj:pub VisualDebugger {
         return trace.stackFrames[0].id;
     }
 
+    # Uses the frame the user selected in the Call Stack, else the top frame.
     # Returns None while the program is running or not paused in Jac code; that is normal, not an error.
-    async def graph_data(session: any) -> any {
-        try {
-            frame_id = await self.top_frame_id(session);
-        } except Exception {
-            return None;
+    async def graph_data(session: any, selected_frame: any = None) -> any {
+        frame_id = selected_frame;
+        if frame_id == None {
+            try {
+                frame_id = await self.top_frame_id(session);
+            } except Exception {
+                return None;
+            }
         }
         if frame_id == None {
             return None;
