@@ -47,7 +47,7 @@ async def:pub load_grammar(grammar_path: str, scope_name: str, wasm_path: str) -
     return grammar;
 }
 
-# Whitespace-only tokens are skipped; columns are 1-based like the editor.
+# Tokens are trimmed (whitespace-only ones skipped); columns are 1-based like the editor.
 def:pub tokenize_with(grammar: any, content: str) -> list[TokenInfo] {
     text: any = content;
     tokens: list[TokenInfo] = [];
@@ -58,9 +58,11 @@ def:pub tokenize_with(grammar: any, content: str) -> list[TokenInfo] {
         result: any = grammar.tokenizeLine(line, rule_stack);
         for t in result.tokens {
             piece: str = line[t.startIndex:t.endIndex];
-            if piece.strip() {
+            word = piece.strip();
+            if word {
+                start = t.startIndex + len(piece) - len(piece.lstrip());
                 tokens.append(TokenInfo(
-                    text=piece, line=line_no, start_col=t.startIndex + 1, end_col=t.endIndex + 1, scopes=t.scopes
+                    text=word, line=line_no, start_col=start + 1, end_col=start + len(word) + 1, scopes=t.scopes
                 ));
             }
         }
