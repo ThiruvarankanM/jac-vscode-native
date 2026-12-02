@@ -7,6 +7,10 @@ def:pub is_windows() -> bool {
     return platform == "win32";
 }
 
+def:pub is_mac() -> bool {
+    return platform == "darwin";
+}
+
 def:pub jac_exe_name() -> str {
     return "jac.exe" if is_windows() else "jac";
 }

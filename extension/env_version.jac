@@ -2,7 +2,7 @@ import from "path" { join, dirname, basename }
 import from "process" { env }
 import from "buffer" { Buffer }
 import from "fs/promises" { readdir, stat, readFile, writeFile, mkdir, open }
-import from .platform { is_windows, file_exists, home_dir }
+import from .platform { is_windows, is_mac, file_exists, home_dir, expand_home }
 import from .proc { run_file }
 import from .versions { parse_version_output }
 
@@ -136,12 +136,50 @@ async def remember(hash: str, version: str) {
     } except Exception {}
 }
 
+# Where jac unpacks each binary's runtime, newest layout first (JAC_CACHE_HOME > XDG > platform default).
+def:pub jac_cache_roots -> list[str] {
+    home = home_dir();
+    roots: list[str] = [];
+    if env.JAC_CACHE_HOME {
+        roots.append(expand_home(env.JAC_CACHE_HOME));
+    }
+    if env.XDG_CACHE_HOME {
+        roots.append(join(env.XDG_CACHE_HOME, "jac"));
+    }
+    if is_mac() {
+        roots.append(join(home, "Library", "Caches", "jac"));
+    }
+    roots.append(join(home, ".cache", "jac"));
+    return roots;
+}
+
+# A binary that has run once left rt/<hash16>[-<path hash>]/site/jaclang-<ver>.dist-info behind.
+async def:pub version_from_rt_cache(hash: str) -> any {
+    for cache_root in jac_cache_roots() {
+        rt_dir = join(cache_root, "rt");
+        for name in await list_dir(rt_dir) {
+            if name == hash or name.startswith(hash + "-") {
+                found = dist_info_version(await list_dir(join(rt_dir, name, "site")));
+                if found {
+                    return found;
+                }
+            }
+        }
+    }
+    return None;
+}
+
 async def release_version(jac_path: str) -> any {
     hash = await binary_hash(jac_path);
     if hash {
         data = await load_memo();
         if data[hash] {
             return data[hash];
+        }
+        cached = await version_from_rt_cache(hash);
+        if cached {
+            await remember(hash, cached);
+            return cached;
         }
     }
     version = await version_from_binary(jac_path);
