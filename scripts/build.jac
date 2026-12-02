@@ -64,13 +64,21 @@ def bundle(entry: str, outfile: str, minify: bool, prelude: str) -> None {
     }
 }
 
-def copy_wasm -> None {
-    src = os.path.join(ROOT, "node_modules", "vscode-oniguruma", "release", "onig.wasm");
-    if not os.path.isfile(src) {
-        fail("vscode-oniguruma is not installed; run npm install");
-    }
+# Files the extension loads at runtime, copied out of node_modules so the .vsix ships them.
+glob VENDOR_FILES = [
+    ("vscode-oniguruma", "release/onig.wasm", "onig.wasm"),
+    ("vis-network", "standalone/umd/vis-network.min.js", "vis-network.min.js")
+];
+
+def copy_vendor -> None {
     os.makedirs(os.path.join(ROOT, "vendor"), exist_ok=True);
-    shutil.copyfile(src, os.path.join(ROOT, "vendor", "onig.wasm"));
+    for (pkg, rel, name) in VENDOR_FILES {
+        src = os.path.join(ROOT, "node_modules", pkg, rel);
+        if not os.path.isfile(src) {
+            fail(f"{pkg} is not installed; run npm install");
+        }
+        shutil.copyfile(src, os.path.join(ROOT, "vendor", name));
+    }
 }
 
 with entry {
@@ -98,6 +106,6 @@ with entry {
             }
         }
     }
-    copy_wasm();
+    copy_vendor();
     print("built out/extension.js");
 }
