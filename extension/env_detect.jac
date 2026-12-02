@@ -1,6 +1,7 @@
 import from "path" { join }
 import from "process" { env }
 import from "fs/promises" { readdir, readFile }
+import from .env_version { dev_build_root }
 import from .platform {
     is_windows, jac_exe_name, env_bin_dir, home_dir, path_dirs, file_exists,
     is_file, real_path, is_absolute_path, which
@@ -8,7 +9,7 @@ import from .platform {
 
 glob MAX_CONDA_ENVS: int = 30,
      VENV_WALK_DEPTH: int = 2,
-     SKIP_DIRS: list[str] = ["node_modules", ".git", "__pycache__", ".jac"];
+     SKIP_DIRS: list[str] = ["node_modules", ".git", "__pycache__", ".jac", "zig-out", ".zig-cache", "zig-cache"];
 
 obj:pub JacEnv {
     has path: str,
@@ -42,6 +43,21 @@ async def walk_for_venvs(base: str, depth: int) -> list[str] {
             }
         } elif depth > 1 {
             found.extend(await walk_for_venvs(d, depth - 1));
+        }
+    }
+    return found;
+}
+
+# Source builds of jac (`zig build`) at <repo>/zig-out/bin/jac, in the workspace or one folder down.
+async def:pub find_dev_builds(base: str, depth: int = VENV_WALK_DEPTH) -> list[str] {
+    found: list[str] = [];
+    candidate = join(base, "zig-out", "bin", jac_exe_name());
+    if await is_file(candidate) {
+        found.append(candidate);
+    }
+    if depth > 1 {
+        for d in await subdirs(base) {
+            found.extend(await find_dev_builds(d, depth - 1));
         }
     }
     return found;
@@ -121,12 +137,15 @@ async def find_in_home_stores -> list[str] {
     return found;
 }
 
-# Priority: workspace > default install > PATH > conda > home venvs.
+# Priority: workspace > dev build > default install > PATH > conda > home venvs.
 # Duplicates are dropped by real path, so a symlink and its target show once.
 async def:pub discover_environments(workspace_roots: list[str]) -> list[JacEnv] {
     groups: list[any] = [];
     for ws in workspace_roots {
         groups.append(["workspace", await walk_for_venvs(ws, VENV_WALK_DEPTH)]);
+    }
+    for ws in workspace_roots {
+        groups.append(["dev", await find_dev_builds(ws)]);
     }
     groups.append(["global", await find_default_binaries()]);
     groups.append(["global", await find_in_path()]);
@@ -140,7 +159,7 @@ async def:pub discover_environments(workspace_roots: list[str]) -> list[JacEnv] 
             key = await real_path(p);
             if key not in seen {
                 seen.append(key);
-                envs.append(JacEnv(path=p, kind=kind));
+                envs.append(JacEnv(path=p, kind="dev" if dev_build_root(p) else kind));
             }
         }
     }
