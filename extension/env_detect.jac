@@ -3,13 +3,13 @@ import from "process" { env }
 import from "fs/promises" { readdir, readFile }
 import from .env_version { dev_build_root }
 import from .platform {
-    is_windows, jac_exe_name, env_bin_dir, home_dir, path_dirs, file_exists,
+    is_windows, jac_exe_name, neojac_exe_name, env_bin_dir, home_dir, path_dirs, file_exists,
     is_file, real_path, is_absolute_path, which
 }
 
 glob MAX_CONDA_ENVS: int = 30,
      VENV_WALK_DEPTH: int = 2,
-     VERSIONED_RE: any = new(RegExp, "^jac-\\d+\\.\\d+\\.\\d+[\\w.+-]*$"),
+     VERSIONED_RE: any = new(RegExp, "^(?:neo)?jac-\\d+\\.\\d+\\.\\d+[\\w.+-]*$"),
      SKIP_DIRS: list[str] = ["node_modules", ".git", "__pycache__", ".jac", "zig-out", ".zig-cache", "zig-cache"];
 
 obj:pub JacEnv {
@@ -84,7 +84,7 @@ def default_bin_dirs -> list[str] {
     return [join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin"];
 }
 
-# `jac` plus side-by-side versions kept as jac-0.34.17 (jac-0.34.17.exe).
+# `jac` and `neojac`, plus side-by-side versions kept as jac-0.34.17 (jac-0.34.17.exe).
 async def jacs_in_dir(d: str) -> list[str] {
     names: list[str] = [];
     try {
@@ -92,7 +92,8 @@ async def jacs_in_dir(d: str) -> list[str] {
     } except Exception {
         return [];
     }
-    picked = [n for n in names if n == jac_exe_name() or VERSIONED_RE.test(n)];
+    exact = [jac_exe_name(), neojac_exe_name()];
+    picked = [n for n in names if n in exact or VERSIONED_RE.test(n)];
     return await keep_files([join(d, n) for n in sorted(picked)]);
 }
 
