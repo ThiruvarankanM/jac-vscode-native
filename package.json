@@ -267,7 +267,7 @@
     "test:unit": "npm run build:tests && node out/tests/unit/run_unit.js",
     "test:integration": "npm run build:tests && node out/tests/integration/run_integration.js",
     "test": "npm run test:unit && npm run test:integration",
-    "package": "vsce package -o build/jac.vsix"
+    "package": "vsce package --no-dependencies -o build/jac.vsix"
   },
   "dependencies": {
     "vscode-languageclient": "^9.0.1",
