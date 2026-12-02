@@ -1,10 +1,28 @@
 import from "@vscode/test-electron" { runTests }
 import from "path" { resolve, join, delimiter }
 import from "os" { tmpdir }
-import from "fs" { mkdtempSync, cpSync }
+import from "fs" { mkdtempSync, cpSync, mkdirSync, readdirSync, symlinkSync }
 import from "process" { env }
 
-# Run from the repo root. VSCODE_EXECUTABLE uses a local VS Code; JAC_TEST_BIN puts a jac first on PATH.
+glob DEBUG_EXTS: list[str] = ["ms-python.debugpy-", "ms-python.python-", "ms-python.vscode-python-envs-"];
+
+# Debug tests need the Python Debugger; link only it (and what it depends on) from an existing extensions folder.
+def debug_extension_args(source_dir: str, user_data: str) -> list[str] {
+    if not source_dir {
+        return ["--disable-extensions"];
+    }
+    target = join(user_data, "extensions");
+    mkdirSync(target);
+    for name in readdirSync(source_dir) {
+        if any([name.startswith(prefix) for prefix in DEBUG_EXTS]) {
+            symlinkSync(join(source_dir, name), join(target, name));
+        }
+    }
+    return [f"--extensions-dir={target}"];
+}
+
+# Run from the repo root. VSCODE_EXECUTABLE uses a local VS Code; JAC_TEST_BIN puts a jac first on PATH;
+# JAC_TEST_DEBUG_EXTS (e.g. ~/.vscode/extensions) enables the real debugger test.
 async def main {
     repo = resolve(".");
     # A short user-data-dir: VS Code's IPC socket path breaks when it is too long.
@@ -21,9 +39,9 @@ async def main {
         "extensionTestsPath": join(repo, "out", "tests", "integration", "suite.js"),
         "extensionTestsEnv": test_env,
         "launchArgs": [
-            workspace_copy, "--disable-extensions", "--disable-workspace-trust",
-            "--skip-welcome", "--skip-release-notes", f"--user-data-dir={user_data}"
-        ]
+            workspace_copy, "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
+            f"--user-data-dir={user_data}"
+        ] + debug_extension_args(env.JAC_TEST_DEBUG_EXTS or "", user_data)
     };
     if env.VSCODE_EXECUTABLE {
         options["vscodeExecutablePath"] = env.VSCODE_EXECUTABLE;
