@@ -17,7 +17,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 20
-          cache: npm
 
       - name: Install jac
         run: |
@@ -33,8 +32,9 @@ jobs:
           echo "$RUNNER_TEMP/jac" >> "$GITHUB_PATH"
 
       - run: jac --version
-      - run: npm ci
-      - run: npm run test:unit
+      - run: jac install
+      - run: jac run scripts/build.jac --tests
+      - run: node out/tests/unit/run_unit.js
 
       - name: Integration tests
         run: xvfb-run -a node out/tests/integration/run_integration.js
@@ -42,7 +42,7 @@ jobs:
           JAC_TEST_INSTALL_DEBUGPY: "1"
 
       - name: Package
-        run: npm run package
+        run: jac run scripts/build.jac --package
 
       - uses: actions/upload-artifact@v7
         with:

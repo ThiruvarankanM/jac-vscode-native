@@ -1,5 +1,5 @@
 import from ...extension.visual_debugger { graph_expression, decode_graph_result, fill_template, VisualDebugger }
-import from "buffer" { Buffer }
+import from "node:buffer" { Buffer }
 import from ..harness { Suite, expect, expect_eq, sleep }
 import from ...extension.webview.graph_view { GraphView }
 

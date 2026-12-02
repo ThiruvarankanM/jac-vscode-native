@@ -1,6 +1,6 @@
 # Jac for VS Code, written in Jac
 
-The Jac language extension for VS Code. It does everything the official `jaclang-extension` does, and its whole runtime is written in Jac. The Jac compiler turns it into JavaScript (`jac tool jac2js`), and esbuild bundles that into a single `out/extension.js`.
+The Jac language extension for VS Code. It does everything the official `jaclang-extension` does, and its whole runtime is written in Jac. The Jac compiler turns it into JavaScript (`jac tool jac2js`), and esbuild bundles that into a single `extension.js`. There is no `package.json` in the repo: `jac.toml` holds the npm dependencies and the VS Code manifest, and the build generates `package.json` from it.
 
 ## Features
 
@@ -51,16 +51,19 @@ Press F5 on a `.jac` file, or add this to `launch.json`:
 You need Node 20+, Jac 0.40 or newer, and VS Code 1.96+.
 
 ```sh
-npm install
-npm run build              # jac2js every module + esbuild bundle -> out/extension.js
-npm run package            # build/jac.vsix
+jac install                          # npm packages from jac.toml -> .jac/client/node_modules
+jac run scripts/build.jac            # the extension, ready to load -> build/extension/
+jac run scripts/build.jac --package  # minified, plus build/jac.vsix
 ```
+
+`build/extension/` is exactly what ships: the bundles, a `package.json` generated from `[vscode]` in `jac.toml`, grammars, icons and docs. Point VS Code's Extension Development Host at it to try changes.
 
 ## Testing
 
 ```sh
-npm run test:unit          # plain Node, with a small vscode stub
-npm run test:integration   # downloads VS Code and runs the suite inside it
+jac run scripts/build.jac --tests             # also builds the suites into out/tests
+node out/tests/unit/run_unit.js               # plain Node, with a small vscode stub
+node out/tests/integration/run_integration.js # runs the suite inside VS Code (downloads it unless VSCODE_EXECUTABLE is set)
 ```
 
 The integration runner reads these variables:
@@ -71,7 +74,7 @@ The integration runner reads these variables:
 | `JAC_TEST_BIN` | Folder put first on PATH, so the tests use that `jac` |
 | `JAC_TEST_DEBUG_EXTS` | An extensions folder (e.g. `~/.vscode/extensions`). The Python Debugger is linked from it, which turns on the real breakpoint test |
 | `JAC_TEST_INSTALL_DEBUGPY` | Set to `1` to install the Python Debugger into the test instance (what CI does) |
-| `JAC_TEST_EXTENSION` | An unpacked `.vsix` to test, instead of the repo |
+| `JAC_TEST_EXTENSION` | An unpacked `.vsix` to test, instead of `build/extension` |
 
 ## Layout
 
@@ -79,6 +82,7 @@ The integration runner reads these variables:
 extension/   the extension, in Jac (webview/ is the visual debugger page script)
 tests/       unit + integration suites (Jac), fixture workspace
 scripts/     build.jac
+jac.toml     npm dependencies + the VS Code manifest
 syntaxes/    TextMate grammars
 ```
 

@@ -1,13 +1,24 @@
-"""Compile the Jac sources to JavaScript and bundle them into out/extension.js."""
+"""Compile the Jac sources to JavaScript and stage the extension in build/extension.
 
+Flags: --tests also builds the test suites into out/tests, --minify shrinks the bundles,
+--package also writes build/jac.vsix.
+"""
+
+import json;
 import os;
 import shutil;
 import subprocess;
 import sys;
+import tomllib;
 
 glob ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
      JS_DIR = os.path.join(ROOT, ".jac", "js"),
-     ESBUILD = os.path.join(ROOT, "node_modules", ".bin", "esbuild"),
+     # `jac install` puts the npm packages from jac.toml here.
+     NODE_MODULES = os.path.join(ROOT, ".jac", "client", "node_modules"),
+     ESBUILD = os.path.join(NODE_MODULES, ".bin", "esbuild"),
+     VSCE = os.path.join(NODE_MODULES, ".bin", "vsce"),
+     # What VS Code loads and what goes into the .vsix: nothing else is shipped.
+     STAGE = os.path.join(ROOT, "build", "extension"),
      JAC = os.environ.get("JAC_EXECUTABLE") or shutil.which("jac") or "jac";
 
 def fail(msg: str) -> None {
@@ -61,36 +72,82 @@ def bundle(entry_js: str, outfile: str, minify: bool, prelude: str, browser: boo
     } else {
         args.append("--sourcemap");
     }
-    if subprocess.run(args, cwd=ROOT).returncode != 0 {
+    # The bundle entries live under .jac/js, so tell esbuild where the packages are.
+    if subprocess.run(args, cwd=ROOT, env={**os.environ, "NODE_PATH": NODE_MODULES}).returncode != 0 {
         fail(f"esbuild could not bundle {entry_js}");
     }
 }
 
-# Files the extension loads at runtime, copied out of node_modules so the .vsix ships them.
+# Files the extension loads at runtime, copied out of the npm packages so the .vsix ships them.
 glob VENDOR_FILES = [
     ("vscode-oniguruma", "release/onig.wasm", "onig.wasm"),
     ("vis-network", "standalone/umd/vis-network.min.js", "vis-network.min.js")
 ];
 
 def copy_vendor -> None {
-    os.makedirs(os.path.join(ROOT, "vendor"), exist_ok=True);
+    os.makedirs(os.path.join(STAGE, "vendor"), exist_ok=True);
     for (pkg, rel, name) in VENDOR_FILES {
-        src = os.path.join(ROOT, "node_modules", pkg, rel);
+        src = os.path.join(NODE_MODULES, pkg, rel);
         if not os.path.isfile(src) {
-            fail(f"{pkg} is not installed; run npm install");
+            fail(f"{pkg} is not installed; run jac install");
         }
-        shutil.copyfile(src, os.path.join(ROOT, "vendor", name));
+        shutil.copyfile(src, os.path.join(STAGE, "vendor", name));
+    }
+}
+
+glob STATIC_FILES = [
+    "assets", "syntaxes", "language-configuration.json", "language-configuration.jactoml.json",
+    "README.md", "CHANGELOG.md", "LICENSE"
+];
+
+def copy_static -> None {
+    for name in STATIC_FILES {
+        src = os.path.join(ROOT, name);
+        if os.path.isdir(src) {
+            shutil.copytree(src, os.path.join(STAGE, name));
+        } else {
+            shutil.copyfile(src, os.path.join(STAGE, name));
+        }
+    }
+}
+
+# package.json is generated: [project] gives name/version/description/license, [vscode] the rest.
+def write_manifest -> None {
+    with open(os.path.join(ROOT, "jac.toml"), "rb") as f {
+        config = tomllib.load(f);
+    }
+    project = config["project"];
+    manifest = {
+        "name": project["name"], "version": project["version"],
+        "description": project["description"], "license": project["license"], **config["vscode"]
+    };
+    with open(os.path.join(STAGE, "package.json"), "w") as f {
+        json.dump(manifest, f, indent=2);
+        f.write("\n");
+    }
+}
+
+def package_vsix -> None {
+    if not os.path.isfile(VSCE) {
+        fail("vsce is not installed; run jac install");
+    }
+    vsix = os.path.join(ROOT, "build", "jac.vsix");
+    if subprocess.run([VSCE, "package", "--no-dependencies", "-o", vsix], cwd=STAGE).returncode != 0 {
+        fail("vsce could not package the extension");
     }
 }
 
 with entry {
     if not os.path.isfile(ESBUILD) {
-        fail("esbuild is not installed; run npm install");
+        fail("esbuild is not installed; run jac install");
     }
-    minify = "--minify" in sys.argv;
+    package = "--package" in sys.argv;
+    minify = package or "--minify" in sys.argv;
     with_tests = "--tests" in sys.argv;
-    if os.path.isdir(JS_DIR) {
-        shutil.rmtree(JS_DIR);
+    for stale in [JS_DIR, STAGE] {
+        if os.path.isdir(stale) {
+            shutil.rmtree(stale);
+        }
     }
     folders = ["extension"] + (["tests"] if with_tests else []);
     prelude = write_prelude();
@@ -99,8 +156,8 @@ with entry {
             compile_to_js(src);
         }
     }
-    bundle(os.path.join(JS_DIR, "extension", "main.js"), os.path.join(ROOT, "out", "extension.js"), minify, prelude);
-    bundle(os.path.join(JS_DIR, "extension", "webview", "main.js"), os.path.join(ROOT, "out", "webview.js"), minify, prelude, True);
+    bundle(os.path.join(JS_DIR, "extension", "main.js"), os.path.join(STAGE, "out", "extension.js"), minify, prelude);
+    bundle(os.path.join(JS_DIR, "extension", "webview", "main.js"), os.path.join(STAGE, "out", "webview.js"), minify, prelude, True);
     if with_tests {
         for src in jac_sources("tests") {
             name = os.path.relpath(src, ROOT)[:-len(".jac")];
@@ -116,5 +173,10 @@ with entry {
         bundle(os.path.join(JS_DIR, "tests", "unit", "vscode_stub.js"), os.path.join(stub_dir, "index.js"), False, prelude);
     }
     copy_vendor();
-    print("built out/extension.js");
+    copy_static();
+    write_manifest();
+    print("built build/extension");
+    if package {
+        package_vsix();
+    }
 }

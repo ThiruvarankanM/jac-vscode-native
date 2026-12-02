@@ -4,7 +4,7 @@ import from ..harness { Suite, expect, expect_eq }
 
 glob JAC_GRAMMAR: str = resolve("syntaxes", "jac.tmLanguage.json"),
      TOML_GRAMMAR: str = resolve("syntaxes", "jactoml.tmLanguage.json"),
-     WASM: str = resolve("vendor", "onig.wasm");
+     WASM: str = resolve("build", "extension", "vendor", "onig.wasm");
 
 def scopes_of(tokens: list[any], text: str) -> list[str] {
     for t in tokens {

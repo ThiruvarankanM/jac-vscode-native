@@ -1,6 +1,6 @@
 import from "vscode" { window, debug, commands, Uri, ViewColumn }
 import from "crypto" { randomBytes }
-import from "buffer" { Buffer }
+import from "node:buffer" { Buffer }
 import from .constants { CMD_VISUALIZE }
 
 glob VIEW_TYPE: str = "jacvisWebview",

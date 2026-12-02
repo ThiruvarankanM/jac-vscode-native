@@ -1,7 +1,5 @@
-node_modules/
 out/
 build/
-vendor/
 .jac/
 .vscode-test/
 *.vsix

@@ -1,6 +1,6 @@
 import from "path" { join, dirname, basename }
 import from "process" { env }
-import from "buffer" { Buffer }
+import from "node:buffer" { Buffer }
 import from "fs/promises" { readdir, stat, readFile, writeFile, mkdir, open }
 import from .platform { is_windows, is_mac, file_exists, home_dir, expand_home }
 import from .proc { run_file }
