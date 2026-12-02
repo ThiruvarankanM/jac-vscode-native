@@ -108,6 +108,12 @@ with entry {
             }
         }
     }
+    if with_tests {
+        # Unit tests run in plain Node, where `vscode` resolves to this stub.
+        stub_dir = os.path.join(ROOT, "out", "tests", "unit", "node_modules", "vscode");
+        os.makedirs(stub_dir, exist_ok=True);
+        shutil.copyfile(os.path.join(ROOT, "tests", "unit", "vscode_stub.js"), os.path.join(stub_dir, "index.js"));
+    }
     copy_vendor();
     print("built out/extension.js");
 }
