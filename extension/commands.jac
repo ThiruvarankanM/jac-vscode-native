@@ -1,9 +1,9 @@
-import from "vscode" { window, workspace, commands, languages, WorkspaceEdit, DiagnosticSeverity, ConfigurationTarget, ProgressLocation }
+import from "vscode" { window, workspace, commands, languages, WorkspaceEdit, DiagnosticSeverity, ProgressLocation }
 import from .constants {
     CMD_RUN_FILE, CMD_SERVE_FILE, CMD_DEBUG_FILE, CMD_SELECT_ENV, CMD_TOGGLE_DEV_MODE,
     CMD_RESTART_LSP, CMD_GET_JAC_PATH, CMD_GET_PYTHON_PATH, CMD_VISUALIZE, CMD_INSPECT_SCOPES, CMD_LINTFIX_FORMAT
 }
-import from .host { get_setting, update_setting }
+import from .host { get_setting, update_setting, setting_target }
 import from .runner { run_in_terminal, serve_args, active_jac_file }
 import from .debugger { debug_file, resolve_runtime }
 import from .token_inspector { TokenInspector }
@@ -61,7 +61,7 @@ obj:pub Commands {
 
     async def toggle_dev_mode {
         enabled = not get_setting("developerMode", False);
-        await update_setting("developerMode", enabled, ConfigurationTarget.Global);
+        await update_setting("developerMode", enabled, setting_target("developerMode"));
         window.showInformationMessage(f"Jac developer mode {'enabled' if enabled else 'disabled'}.");
     }
 
@@ -98,7 +98,8 @@ obj:pub Commands {
             window.showErrorMessage(f"Lintfix failed: {e}");
             return False;
         }
-        edits = [e for e in client.protocol2CodeConverter.asTextEdits(raw or []) if doc.getText(e.range) != e.newText];
+        converted: list[any] = await client.protocol2CodeConverter.asTextEdits(raw or []);
+        edits = [e for e in (converted or []) if doc.getText(e.range) != e.newText];
         if not edits {
             if self.has_errors(doc) {
                 window.showWarningMessage("Lintfix made no changes. Fix the syntax errors in this file first.");
