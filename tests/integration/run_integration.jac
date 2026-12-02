@@ -1,28 +1,41 @@
-import from "@vscode/test-electron" { runTests }
+import from "@vscode/test-electron" { runTests, downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath }
 import from "path" { resolve, join, delimiter }
 import from "os" { tmpdir }
 import from "fs" { mkdtempSync, cpSync, mkdirSync, readdirSync, symlinkSync }
-import from "process" { env }
+import from "process" { env, platform }
+import from "child_process" { spawnSync }
 
 glob DEBUG_EXTS: list[str] = ["ms-python.debugpy-", "ms-python.python-", "ms-python.vscode-python-envs-"];
 
-# Debug tests need the Python Debugger; link only it (and what it depends on) from an existing extensions folder.
-def debug_extension_args(source_dir: str, user_data: str) -> list[str] {
-    if not source_dir {
+# Debug tests need the Python Debugger: link it from an existing extensions folder, or install it fresh (CI).
+async def debug_extension_args(source_dir: str, install: bool, vscode_path: any, user_data: str) -> list[str] {
+    if not source_dir and not install {
         return ["--disable-extensions"];
     }
     target = join(user_data, "extensions");
     mkdirSync(target);
-    for name in readdirSync(source_dir) {
-        if any([name.startswith(prefix) for prefix in DEBUG_EXTS]) {
-            symlinkSync(join(source_dir, name), join(target, name));
+    if source_dir {
+        for name in readdirSync(source_dir) {
+            if any([name.startswith(prefix) for prefix in DEBUG_EXTS]) {
+                symlinkSync(join(source_dir, name), join(target, name));
+            }
+        }
+    } else {
+        cli: str = resolveCliArgsFromVSCodeExecutablePath(vscode_path or await downloadAndUnzipVSCode())[0];
+        r: any = spawnSync(cli, [f"--extensions-dir={target}", "--install-extension", "ms-python.debugpy"], {"stdio": "inherit", "shell": is_win()});
+        if r.status != 0 {
+            raise Exception("could not install ms-python.debugpy");
         }
     }
     return [f"--extensions-dir={target}"];
 }
 
+def is_win -> bool {
+    return platform == "win32";
+}
+
 # Run from the repo root. VSCODE_EXECUTABLE uses a local VS Code; JAC_TEST_BIN puts a jac first on PATH;
-# JAC_TEST_DEBUG_EXTS (e.g. ~/.vscode/extensions) enables the real debugger test;
+# JAC_TEST_DEBUG_EXTS (e.g. ~/.vscode/extensions) or JAC_TEST_INSTALL_DEBUGPY=1 enables the real debugger test;
 # JAC_TEST_EXTENSION points at an unpacked .vsix to test the packaged build instead of the repo.
 async def main {
     repo = resolve(".");
@@ -42,7 +55,9 @@ async def main {
         "launchArgs": [
             workspace_copy, "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes",
             f"--user-data-dir={user_data}"
-        ] + debug_extension_args(env.JAC_TEST_DEBUG_EXTS or "", user_data)
+        ] + await debug_extension_args(
+            env.JAC_TEST_DEBUG_EXTS or "", bool(env.JAC_TEST_INSTALL_DEBUGPY), env.VSCODE_EXECUTABLE, user_data
+        )
     };
     if env.VSCODE_EXECUTABLE {
         options["vscodeExecutablePath"] = env.VSCODE_EXECUTABLE;
