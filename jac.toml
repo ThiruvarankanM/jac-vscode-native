@@ -1,0 +1,9 @@
+[project]
+name = "jac-vscode-native"
+version = "2026.12.2"
+description = "The Jac VS Code extension, written in Jac"
+
+# Everything here runs in the VS Code extension host (Node.js), so compile it all to JavaScript.
+[placement.pins]
+"extension.*" = "client"
+"tests.*" = "client"
