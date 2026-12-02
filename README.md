@@ -76,10 +76,9 @@ The integration runner reads these variables:
 ## Layout
 
 ```
-extension/   the extension, in Jac
+extension/   the extension, in Jac (webview/ is the visual debugger page script)
 tests/       unit + integration suites (Jac), fixture workspace
 scripts/     build.jac
-media/       visual debugger page
 syntaxes/    TextMate grammars
 ```
 

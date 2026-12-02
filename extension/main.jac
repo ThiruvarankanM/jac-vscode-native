@@ -14,6 +14,7 @@ obj:pub JacExtension {
     has context: any,
         env_manager: any = None,
         lsp: any = None,
+        visual_debugger: any = None,
         ready: any = None;
 
     def postinit {
@@ -26,7 +27,8 @@ obj:pub JacExtension {
     def activate -> dict[str, any] {
         subs = self.context.subscriptions;
         Commands(context=self.context, env_manager=self.env_manager, lsp=self.lsp).register();
-        VisualDebugger(context=self.context).register();
+        self.visual_debugger = VisualDebugger(context=self.context);
+        self.visual_debugger.register();
         register_debug_provider(self.context, self.env_manager);
         subs.append(workspace.onDidChangeConfiguration(lambda (e: any) -> None { self.on_config_change(e); }));
         subs.append({"dispose": lambda -> any { return self.lsp.dispose(); }});
@@ -35,6 +37,7 @@ obj:pub JacExtension {
         return {
             "getEnvManager": lambda -> any { return self.env_manager; },
             "getLspManager": lambda -> any { return self.lsp; },
+            "getVisualDebugger": lambda -> any { return self.visual_debugger; },
             "ready": self.ready
         };
     }

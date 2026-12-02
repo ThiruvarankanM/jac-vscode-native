@@ -67,7 +67,7 @@ async def:pub run {
         return check_restart(api);
     });
     suite.add_case("debug stops at a breakpoint and the Jac graph can be read", lambda -> any {
-        return check_debugging();
+        return check_debugging(api);
     });
     suite.add_case("a jacdebug launch.json entry with ${file} debugs the open file", lambda -> any {
         return check_launch_config();
@@ -178,7 +178,7 @@ async def check_restart(api: any) {
 }
 
 # Needs the Python Debugger extension (JAC_TEST_DEBUG_EXTS); without it the check is skipped.
-async def check_debugging {
+async def check_debugging(api: any) {
     if not extensions.getExtension("ms-python.debugpy") {
         print("      (skipped: ms-python.debugpy is not installed in the test instance)");
         return;
@@ -199,6 +199,10 @@ async def check_debugging {
         data: any = decode_graph_result(resp.result);
         expect(len(data.nodes) >= 3, f"expected root + 2 cities, got {len(data.nodes)} nodes");
         expect(len(data.edges) >= 2, f"expected 2 edges, got {len(data.edges)}");
+        # The Visual Debugger panel (opened by an earlier case) draws the same graph.
+        visual = api.getVisualDebugger();
+        drawn = await wait_for(lambda -> any { return visual.drawn_nodes >= 3; }, 20000, 200);
+        expect(drawn, f"visual debugger panel drew {visual.drawn_nodes} nodes");
     } finally {
         await end_debugging();
     }

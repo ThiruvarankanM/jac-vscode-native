@@ -1,6 +1,6 @@
 **
 !out/extension.js
-!media/**
+!out/webview.js
 !vendor/**
 !syntaxes/**
 !assets/**

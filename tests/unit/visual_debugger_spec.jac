@@ -1,6 +1,7 @@
 import from ...extension.visual_debugger { graph_expression, decode_graph_result, fill_template, VisualDebugger }
 import from "buffer" { Buffer }
 import from ..harness { Suite, expect, expect_eq, sleep }
+import from ...extension.webview.graph_view { GraphView }
 
 def:pub register(suite: Suite) {
     suite.add_case("visual debugger: decodes the quoted base64 debugger result", lambda {
@@ -20,6 +21,55 @@ def:pub register(suite: Suite) {
     });
     suite.add_case("visual debugger: ignores non-Python debug sessions", lambda -> any {
         return check_ignores_other_sessions();
+    });
+    suite.add_case("graph view: init draws nodes and keyed edges, hides the home text", lambda {
+        view = fake_view();
+        view.handle({"command": "init", "data": SAMPLE});
+        expect_eq(view.home.style.display, "none");
+        expect_eq(view.nodes.getIds(), [1, 2]);
+        expect_eq(view.edges.getIds(), ["1->2:knows"]);
+    });
+    suite.add_case("graph view: reports how many nodes it drew", lambda {
+        counts: list[int] = [];
+        view = fake_view();
+        view.on_drawn = lambda (n: int) { counts.append(n); };
+        view.handle({"command": "init", "data": SAMPLE});
+        view.handle({"command": "update", "data": {"nodes": [{"id": 1}], "edges": []}});
+        expect_eq(counts, [2, 1]);
+    });
+    suite.add_case("graph view: update keeps the network and drops stale nodes and edges", lambda {
+        view = fake_view();
+        view.handle({"command": "init", "data": SAMPLE});
+        first = view.network;
+        view.handle({"command": "update", "data": {"nodes": [{"id": 1}, {"id": 3}], "edges": [{"from": 1, "to": 3}]}});
+        expect(view.network == first, "network was rebuilt");
+        expect_eq(view.nodes.getIds(), [1, 3]);
+        expect_eq(view.edges.getIds(), ["1->3:"]);
+        expect_eq(first.stabilized, 1);
+    });
+    suite.add_case("graph view: update before init draws a new graph", lambda {
+        view = fake_view();
+        view.handle({"command": "update", "data": SAMPLE});
+        expect(view.network != None, "no network");
+        expect_eq(view.nodes.getIds(), [1, 2]);
+    });
+    suite.add_case("graph view: clear destroys the graph and shows a message", lambda {
+        view = fake_view();
+        view.handle({"command": "init", "data": SAMPLE});
+        net = view.network;
+        view.handle({"command": "clear"});
+        expect(net.destroyed, "network not destroyed");
+        expect_eq(view.network, None);
+        expect_eq(view.home.style.display, "flex");
+        expect_eq(view.status.textContent, "Debug session ended.");
+    });
+    suite.add_case("graph view: status text shows only while no graph is drawn", lambda {
+        view = fake_view();
+        view.handle({"command": "status", "text": "boom"});
+        expect_eq(view.status.textContent, "boom");
+        view.handle({"command": "init", "data": SAMPLE});
+        view.handle({"command": "status", "text": "later"});
+        expect_eq(view.status.textContent, "boom");
     });
 }
 
@@ -70,4 +120,51 @@ async def check_ignores_other_sessions {
     await vd.refresh(fake_session("node", evaluated), "update", {"frameId": 1});
     expect_eq(evaluated, []);
     expect_eq(posted, []);
+}
+
+glob SAMPLE: any = {"nodes": [{"id": 1}, {"id": 2}], "edges": [{"from": 1, "to": 2, "label": "knows"}]};
+
+# Stand-ins for vis-network: `new` on a function that returns an object yields that object.
+obj FakeDataSet {
+    has rows: list[any] = [];
+
+    def update(item: any) {
+        self.rows = [r for r in self.rows if r.id != item.id] + [item];
+    }
+
+    def remove(ids: list[any]) {
+        self.rows = [r for r in self.rows if r.id not in ids];
+    }
+
+    def getIds -> list[any] {
+        return [r.id for r in self.rows];
+    }
+}
+
+obj FakeNetwork {
+    has destroyed: bool = False,
+        stabilized: int = 0;
+
+    def destroy {
+        self.destroyed = True;
+    }
+
+    def stabilize {
+        self.stabilized += 1;
+    }
+}
+
+def make_dataset(items: list[any]) -> any {
+    return FakeDataSet(rows=list(items));
+}
+
+def make_network(container: any, data: any, options: any) -> any {
+    return FakeNetwork();
+}
+
+def fake_view -> GraphView {
+    return GraphView(
+        vis={"DataSet": make_dataset, "Network": make_network}, home={"style": {"display": "flex"}},
+        status={"textContent": ""}, container={}, fg="#ccc"
+    );
 }

@@ -50,12 +50,12 @@ def write_prelude -> str {
     return write_jac_prelude_file(JS_DIR);
 }
 
-def bundle(entry_js: str, outfile: str, minify: bool, prelude: str) -> None {
+def bundle(entry_js: str, outfile: str, minify: bool, prelude: str, browser: bool = False) -> None {
+    target = ["--format=iife", "--platform=browser", "--target=es2022"] if browser else ["--format=cjs", "--platform=node", "--target=node20"];
     args = [
         ESBUILD, entry_js, "--bundle", f"--outfile={outfile}", "--external:vscode",
-        f"--alias:@jac/prelude={prelude}", "--log-override:duplicate-object-key=silent",
-        "--format=cjs", "--platform=node", "--target=node20", "--log-level=warning"
-    ];
+        f"--alias:@jac/prelude={prelude}", "--log-override:duplicate-object-key=silent", "--log-level=warning"
+    ] + target;
     if minify {
         args.append("--minify");
     } else {
@@ -100,6 +100,7 @@ with entry {
         }
     }
     bundle(os.path.join(JS_DIR, "extension", "main.js"), os.path.join(ROOT, "out", "extension.js"), minify, prelude);
+    bundle(os.path.join(JS_DIR, "extension", "webview", "main.js"), os.path.join(ROOT, "out", "webview.js"), minify, prelude, True);
     if with_tests {
         for src in jac_sources("tests") {
             name = os.path.relpath(src, ROOT)[:-len(".jac")];

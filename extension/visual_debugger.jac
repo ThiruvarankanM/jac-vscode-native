@@ -1,5 +1,4 @@
 import from "vscode" { window, debug, commands, Uri, ViewColumn }
-import from "fs/promises" { readFile }
 import from "crypto" { randomBytes }
 import from "buffer" { Buffer }
 import from .constants { CMD_VISUALIZE }
@@ -8,6 +7,39 @@ glob VIEW_TYPE: str = "jacvisWebview",
      PYTHON_DEBUG_TYPES: list[str] = ["debugpy", "python"],
      # jaclang.runtimelib was renamed to jaclang.runtime; try the current name first.
      BUILTIN_MODULES: list[str] = ["jaclang.runtime.builtin", "jaclang.runtimelib.builtin"];
+
+# The panel's page; its script is extension/webview/main.jac, bundled to out/webview.js.
+glob PAGE: str = """<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{cspSource}} data:; style-src {{cspSource}} 'unsafe-inline'; script-src 'nonce-{{nonce}}';" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Jac Visual Debugger</title>
+    <script nonce="{{nonce}}" src="{{visUri}}"></script>
+    <style>
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 100%; height: 100%; overflow: hidden; background: var(--vscode-editor-background); }
+      #home {
+        position: absolute; inset: 0; display: flex; flex-direction: column; gap: 0.5em;
+        justify-content: center; align-items: center; text-align: center; padding: 1em;
+        font-family: var(--vscode-font-family); color: var(--vscode-descriptionForeground);
+      }
+      #home h1 { font-size: 1.6em; color: #f1982a; }
+      #status { font-size: 0.95em; max-width: 40em; }
+      #mynetwork { width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="home">
+      <h1>Jac Graph Visualizer</h1>
+      <p id="status">Start debugging a Jac file and pause at a breakpoint to see its graph.</p>
+    </div>
+    <div id="mynetwork"></div>
+    <script nonce="{{nonce}}" src="{{viewUri}}"></script>
+  </body>
+</html>
+""";
 
 # Base64 keeps the JSON intact through the debugger's repr() of the result string.
 def:pub graph_expression(module: str) -> str {
@@ -38,7 +70,8 @@ obj:pub VisualDebugger {
     has context: any,
         panel: any = None,
         busy: bool = False,
-        pending: any = None;
+        pending: any = None,
+        drawn_nodes: int = 0;
 
     def register {
         subs = self.context.subscriptions;
@@ -54,28 +87,34 @@ obj:pub VisualDebugger {
             return;
         }
         vendor = Uri.joinPath(self.context.extensionUri, "vendor");
-        media = Uri.joinPath(self.context.extensionUri, "media");
+        out = Uri.joinPath(self.context.extensionUri, "out");
         self.panel = window.createWebviewPanel(
             VIEW_TYPE, "Jac Visual Debugger", {"viewColumn": ViewColumn.Two, "preserveFocus": True},
-            {"enableScripts": True, "retainContextWhenHidden": True, "localResourceRoots": [vendor, media]}
+            {"enableScripts": True, "retainContextWhenHidden": True, "localResourceRoots": [vendor, out]}
         );
         self.panel.onDidDispose(lambda { self.panel = None; });
-        self.panel.webview.html = await self.render_html(vendor);
+        self.panel.webview.onDidReceiveMessage(lambda (m: any) { self.on_view_message(m); });
+        self.panel.webview.html = self.render_html(vendor, out);
         session: any = debug.activeDebugSession;
         if session {
             await self.refresh(session, "init");
         }
     }
 
-    async def render_html(vendor: any) -> str {
-        html_path = Uri.joinPath(self.context.extensionUri, "media", "visual_debugger.html").fsPath;
-        html: str = await readFile(html_path, "utf8");
+    def render_html(vendor: any, out: any) -> str {
         webview = self.panel.webview;
-        return fill_template(html, {
+        return fill_template(PAGE, {
             "cspSource": webview.cspSource,
             "nonce": randomBytes(16).toString("hex"),
-            "visUri": str(webview.asWebviewUri(Uri.joinPath(vendor, "vis-network.min.js")))
+            "visUri": str(webview.asWebviewUri(Uri.joinPath(vendor, "vis-network.min.js"))),
+            "viewUri": str(webview.asWebviewUri(Uri.joinPath(out, "webview.js")))
         });
+    }
+
+    def on_view_message(message: any) {
+        if message and message.command == "drawn" {
+            self.drawn_nodes = message.nodes;
+        }
     }
 
     def post(message: dict[str, any]) {
