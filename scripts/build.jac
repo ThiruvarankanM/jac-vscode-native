@@ -42,9 +42,16 @@ def compile_to_js(src: str) -> None {
     }
 }
 
-def bundle(entry: str, outfile: str, minify: bool) -> None {
+# jac >= 0.40 imports its runtime helpers from "@jac/prelude" instead of inlining them.
+def write_prelude -> str {
+    import from jaclang.compiler.backends.es.jac_runtime_js { write_jac_prelude_file }
+    return write_jac_prelude_file(JS_DIR);
+}
+
+def bundle(entry: str, outfile: str, minify: bool, prelude: str) -> None {
     args = [
         ESBUILD, entry, "--bundle", f"--outfile={outfile}", "--external:vscode",
+        f"--alias:@jac/prelude={prelude}", "--log-override:duplicate-object-key=silent",
         "--format=cjs", "--platform=node", "--target=node20", "--log-level=warning"
     ];
     if minify {
@@ -76,17 +83,18 @@ with entry {
         shutil.rmtree(JS_DIR);
     }
     folders = ["extension"] + (["tests"] if with_tests else []);
+    prelude = write_prelude();
     for folder in folders {
         for src in jac_sources(folder) {
             compile_to_js(src);
         }
     }
-    bundle(os.path.join(JS_DIR, "extension", "main.js"), os.path.join(ROOT, "out", "extension.js"), minify);
+    bundle(os.path.join(JS_DIR, "extension", "main.js"), os.path.join(ROOT, "out", "extension.js"), minify, prelude);
     if with_tests {
         for src in jac_sources("tests") {
             name = os.path.relpath(src, ROOT)[:-len(".jac")];
             if os.path.basename(name).startswith("test_") or os.path.basename(name) in ("run_unit", "run_integration", "suite") {
-                bundle(os.path.join(JS_DIR, name + ".js"), os.path.join(ROOT, "out", name + ".js"), False);
+                bundle(os.path.join(JS_DIR, name + ".js"), os.path.join(ROOT, "out", name + ".js"), False, prelude);
             }
         }
     }
