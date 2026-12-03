@@ -81,6 +81,6 @@ This branch runs on neojac. These are the neojac issues that still need code her
 | `in` and `**` on a JS object fail (#7) | Can't check or copy keys of a parsed JSON object | Copy it first: `{k: v for (k, v) in js_global("Object").entries(o)}` |
 | A type-only import (`IGrammar` from vscode-textmate) is emitted as a runtime import and crashes (#5) | `SyntaxError` at load | Not imported; typed as `any` |
 | `setTimeout` is an unknown name (#8) | Compile error with no hint | `js_global("setTimeout")` |
-| f-strings emit a redundant `?? "None"` (#6) | esbuild warns on every f-string | None, the warnings are left as they are |
+| f-strings emit a redundant `?? "None"` (#6) | esbuild warns on every f-string | The build silences that esbuild warning (`--log-override:suspicious-nullish-coalescing=silent`) |
 
 Fixed in neojac, so no workaround here: `obj.get()` and other method calls on JS objects (section 2, first row), and `*args` spreading into JS functions.

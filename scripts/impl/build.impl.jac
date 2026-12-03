@@ -25,6 +25,7 @@ impl bundle(space: str, module: str, outfile: str, minify: bool, browser: bool =
         f"--outfile={outfile}",
         "--external:vscode",
         "--log-level=warning",
+        "--log-override:suspicious-nullish-coalescing=silent",
         "--alias:@jac/runtime=" + os.path.join(EMIT_DIR, space, "@jac"),
     ]
         + target;
