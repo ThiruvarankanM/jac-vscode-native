@@ -50,15 +50,20 @@ Two lists. The first is bugs in the official extension (`jaseci-labs/jac-vscode`
 
 ## 2. Jac compiler and runtime (jac 0.40.3, JavaScript target)
 
-| Bug | Effect | Workaround |
-|---|---|---|
-| `obj.get(...)`, `.update`, `.clear`, `.pop`, `.keys` ... on any plain JS object runs the Python dict method instead of the object's own function | VS Code's `getConfiguration()` and output channels are plain objects, so `config.get()` always returned the default and `update`/`clear` did nothing. `Reflect.get` is hit too | `extension/host.jac`: `call_host(target, name, args)` reads the method by subscript and calls it with `Reflect.apply` |
-| `def init` in an `obj` silently replaces the generated constructor | The type checker then reports "Named argument does not match" at every construction | Name it `initialize` |
-| JavaScript reserved words aren't renamed | `import ... as debugger` produces JS that esbuild rejects | Rename the alias |
-| New keywords: `root`, `entry`, `graph`, `test`, `obj`, `getter`, `exit` | Can't be used as parameter or variable names | Rename, or escape with backticks |
-| `import * as x from "..."` isn't supported | | Named imports only |
-| The bundled prelude has a duplicate `format` key | esbuild warns on every build | `--log-override:duplicate-object-key=silent` |
-| `jac run` inside a folder with a `jac.toml` starts a dev server | Scripts hang | Tests run on a temp copy outside the repo |
-| The single binary ignores `PYTHONPATH` (`sys.flags.ignore_environment`) | Tools that inject modules (debugpy) can't | Use the embedded interpreter directly |
-| `jac format` is gone; it's `jac fmt` | Old docs and scripts break | `jac fmt` |
-| An edge needs typed endpoints: `edge Road: City --> City {}` | Untyped edges fail type checking | Typed |
+Each one was reproduced on jac 0.40.3 and its cause found in jaseci `main` (f4408f0c6, 2026-12-02), where all four are still present. Paths are under `jac/jaclang/compiler/backends/es/`.
+
+| Bug | Effect | Cause | Workaround |
+|---|---|---|---|
+| `obj.get(...)`, `.update`, `.clear`, `.pop`, `.keys` ... on a plain JS object runs the Python dict method, not the object's own function | VS Code's `getConfiguration()` and output channels are plain objects, so `config.get()` always returned the default and `update`/`clear` did nothing | `jac_runtime_js.jac:464`: `poly.call` checks `_isdict` and the dict table before the object's own method | `extension/host.jac`: `call_host(target, name, args)` reads the method by subscript and calls it with `Reflect.apply` |
+| A Jac name that is a JavaScript reserved word (`debugger`, `var`, `this`, `const` ...) is emitted unchanged | `import from "vscode" { debug as debugger }` compiles, then esbuild fails with "Expected identifier" | Nothing checks names against JS reserved words (`impl/es_unparse.impl.jac:492`, `gen_identifier` returns the name as-is) | Rename the alias |
+| `import "x" as y;` drops `as y` | Emits `import "x";`, so `y` is undefined at runtime. No compile error | `esast_gen_pass.impl/imports.impl.jac:211` only reads `ModuleItem`, so `ModulePath.alias` is never used | `import from "x" { * as y }` |
+| The runtime prelude defines `builtin.format` twice | esbuild warns on every build | `jac_runtime_js.jac:1434` is a dead stub, `:1552` the real one | `--log-override:duplicate-object-key=silent` |
+
+Not bugs, but easy to trip on:
+
+- `def init` in an `obj` is a custom constructor by design, so it replaces the generated one. Use another name for a plain method.
+- `root`, `entry`, `graph`, `test`, `obj`, `getter`, `exit` are keywords. Rename, or escape with backticks.
+- `jac run` starts a dev server only for files pinned to `client` in `[placement.pins]`.
+- The single binary ignores `PYTHONPATH` on purpose (jaseci #7047). Tools that inject modules, like debugpy, need the embedded interpreter.
+- `jac format` is now `jac fmt`.
+- An edge needs typed endpoints: `edge Road: City --> City {}`.

@@ -60,7 +60,7 @@ Diagnostics, hover, go-to-definition, completion and formatting from `jac lsp`, 
 <td valign="top">
 
 ### neojac support
-Select `neojac` and the language server, Run and Lintfix use it. It is listed in its own section with its own version ranking.
+Select `neojac` and the language server, Run, Serve and Lintfix use it. In a neojac project, Run and Serve find the apps in `archwire.jac` and run `neojac run <app>` or `neojac dev <app>` from the project folder, asking which app when there are several. Debug is jac only. It is listed in its own section with its own version ranking.
 
 </td>
 </tr>

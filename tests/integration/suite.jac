@@ -72,7 +72,7 @@ async def:pub run {
     suite.add_case("a jacdebug launch.json entry with ${file} debugs the open file", lambda -> any {
         return check_launch_config();
     });
-    suite.add_case("neojac: picker, language server, lintfix, and clear serve/debug refusals", lambda -> any {
+    suite.add_case("neojac: picker, language server, lintfix, run and dev by app, debug refusal", lambda -> any {
         return check_neojac(api);
     });
 
@@ -276,7 +276,20 @@ async def check_neojac(api: any) {
             await commands.executeCommand("workbench.action.files.revert");
         }
 
-        expect(not await commands.executeCommand("jaclang-extension.serveCurrentFile"), "serve should refuse");
+        await open_doc("hello.jac");
+        line: str = await commands.executeCommand("jaclang-extension.runCurrentFile");
+        expect("hello.jac" in line and " run " in line and not line.startswith("cd "), f"lone file run: {line}");
+        expect(not await commands.executeCommand("jaclang-extension.serveCurrentFile"), "serve of a lone file should refuse");
+
+        await open_doc(join("neoproj", "main.jac"));
+        line = await commands.executeCommand("jaclang-extension.runCurrentFile");
+        expect(line.startswith("cd ") and "neoproj" in line, f"project run: {line}");
+        expect(line.endswith(" run hello"), f"project run: {line}");
+        line = await commands.executeCommand("jaclang-extension.serveCurrentFile");
+        expect(line.endswith(" dev hello"), f"project serve: {line}");
+        for term in window.terminals {
+            term.dispose();
+        }
         expect(not await commands.executeCommand("jaclang-extension.debugCurrentFile"), "debug should refuse");
         expect_eq(await commands.executeCommand("extension.jaclang-extension.getPythonPath"), None, "no python for neojac");
     } finally {

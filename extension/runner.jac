@@ -1,4 +1,6 @@
 import from "vscode" { window, env as vsenv }
+import from "path" { dirname, join }
+import from "fs" { existsSync, readFileSync }
 import from .constants { TERMINAL_NAME }
 import from .platform { is_windows }
 import from .proc { run_file }
@@ -7,6 +9,11 @@ glob SERVE_CMD_RE: any = new(RegExp, "^\\s+serve\\s", "m");
 
 # jac path -> serve args; `jac serve` was folded into `jac run --serve`.
 glob serve_cache: dict[str, list[str]] = {};
+
+glob APP_RE: any = new(RegExp, "^\\s*app\\s+([A-Za-z_]\\w*)\\b");
+
+# project folder -> the app last picked there
+glob last_app: dict[str, str] = {};
 
 def:pub shell_kind(shell_path: str) -> str {
     name = (shell_path or "").replace("\\", "/").split("/")[-1].lower();
@@ -84,13 +91,97 @@ async def:pub active_jac_file -> any {
     return doc;
 }
 
-async def:pub run_in_terminal(jac_path: str, sub_args: list[str]) -> bool {
-    doc: any = await active_jac_file();
-    if not doc {
-        return False;
-    }
+def send_line(line: str) -> str {
     terminal = get_terminal();
     terminal.show();
-    terminal.sendText(build_command_line(jac_path, sub_args + [doc.uri.fsPath], shell_kind(vsenv.shell)));
-    return True;
+    terminal.sendText(line);
+    return line;
+}
+
+async def:pub run_in_terminal(jac_path: str, sub_args: list[str]) -> str {
+    doc: any = await active_jac_file();
+    if not doc {
+        return "";
+    }
+    return send_line(build_command_line(jac_path, sub_args + [doc.uri.fsPath], shell_kind(vsenv.shell)));
+}
+
+def:pub app_names(archwire_text: str) -> list[str] {
+    names: list[str] = [];
+    for line in archwire_text.split("\n") {
+        m: any = APP_RE.exec(line.split("#")[0]);
+        if m and m[1] not in names {
+            names.append(m[1]);
+        }
+    }
+    return names;
+}
+
+# The nearest folder at or above start_dir that holds an archwire.jac, or "".
+def:pub find_project(start_dir: str) -> str {
+    d = start_dir;
+    while True {
+        if existsSync(join(d, "archwire.jac")) {
+            return d;
+        }
+        parent = dirname(d);
+        if parent == d {
+            return "";
+        }
+        d = parent;
+    }
+}
+
+def:pub build_project_command(jac_path: str, args: list[str], project: str, kind: str) -> str {
+    run = build_command_line(jac_path, args, kind);
+    if kind == "pwsh" {
+        return f"Set-Location {quote_arg(project, kind)}; {run}";
+    }
+    if kind == "cmd" {
+        return f"cd /d {quote_arg(project, kind)} && {run}";
+    }
+    return f"cd {quote_arg(project, kind)} && {run}";
+}
+
+async def pick_app(project: str) -> str {
+    names = app_names(readFileSync(join(project, "archwire.jac"), "utf-8"));
+    if not names {
+        window.showErrorMessage(f"{join(project, 'archwire.jac')} declares no app to run.");
+        return "";
+    }
+    if len(names) == 1 {
+        return names[0];
+    }
+    last = last_app.get(project);
+    if last in names {
+        names = [last] + [n for n in names if n != last];
+    }
+    chosen: any = await window.showQuickPick(names, {"placeHolder": "Which app of this project?"});
+    if not chosen {
+        return "";
+    }
+    last_app[project] = chosen;
+    return chosen;
+}
+
+# neojac runs a project by its apps (`neojac run <app>`), and only a lone file by its path.
+async def:pub run_neojac(jac_path: str, sub: str) -> str {
+    doc: any = await active_jac_file();
+    if not doc {
+        return "";
+    }
+    kind = shell_kind(vsenv.shell);
+    project = find_project(dirname(doc.uri.fsPath));
+    if not project {
+        if sub == "run" {
+            return send_line(build_command_line(jac_path, ["run", doc.uri.fsPath], kind));
+        }
+        window.showInformationMessage("neojac dev works on a project's app, and this file has no archwire.jac above it.");
+        return "";
+    }
+    app = await pick_app(project);
+    if not app {
+        return "";
+    }
+    return send_line(build_project_command(jac_path, [sub, app], project, kind));
 }

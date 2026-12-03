@@ -1,4 +1,4 @@
-import from ...extension.runner { shell_kind, quote_arg, build_command_line, serve_args_from_help }
+import from ...extension.runner { shell_kind, quote_arg, build_command_line, serve_args_from_help, app_names, build_project_command }
 import from ..harness { Suite, expect_eq }
 
 def:pub register(suite: Suite) {
@@ -23,5 +23,17 @@ def:pub register(suite: Suite) {
     suite.add_case("runner: uses `jac serve` only when the CLI still has it", lambda {
         expect_eq(serve_args_from_help("commands:\n    run    Run a file\n    serve  Serve it\n"), ["serve"]);
         expect_eq(serve_args_from_help("commands:\n    run    Run a file (--serve to serve)\n"), ["run", "--serve"]);
+    });
+    suite.add_case("runner: reads a project's app names from archwire.jac", lambda {
+        wires = "graph spaces {\n    space a: node { entry main; }\n    app web { run a; }\n    # app old { run a; }\n    app worker { run a; }\n}\n";
+        expect_eq(app_names(wires), ["web", "worker"]);
+        expect_eq(app_names("graph spaces {\n    app t { run t; }\n}\n"), ["t"]);
+        expect_eq(app_names("graph layers {\n    layer all { *; }\n}\n"), []);
+        expect_eq(app_names("    application x;\n"), []);
+    });
+    suite.add_case("runner: runs a neojac app from its project folder", lambda {
+        expect_eq(build_project_command("/usr/bin/neojac", ["run", "web"], "/tmp/my app", "posix"), "cd '/tmp/my app' && '/usr/bin/neojac' run web");
+        expect_eq(build_project_command("C:\\neo\\neojac.exe", ["dev", "web"], "C:\\my app", "pwsh"), "Set-Location 'C:\\my app'; & 'C:\\neo\\neojac.exe' dev web");
+        expect_eq(build_project_command("C:\\neo\\neojac.exe", ["run", "web"], "C:\\p", "cmd"), "cd /d \"C:\\p\" && \"C:\\neo\\neojac.exe\" run web");
     });
 }

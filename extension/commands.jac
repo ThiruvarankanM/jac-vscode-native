@@ -5,7 +5,7 @@ import from .constants {
 }
 import from .host { get_setting, update_setting, setting_target, call_host }
 import from .env_version { is_neojac }
-import from .runner { run_in_terminal, serve_args, active_jac_file }
+import from .runner { run_in_terminal, serve_args, active_jac_file, run_neojac }
 import from .debugger { debug_file, resolve_runtime, refuse_neojac }
 import from .token_inspector { TokenInspector }
 
@@ -37,15 +37,18 @@ obj:pub Commands {
         }
     }
 
-    async def run -> bool {
-        return await run_in_terminal(self.env_manager.get_jac_path(), ["run"]);
-    }
-
-    async def serve -> bool {
+    async def run -> str {
         jac_path = self.env_manager.get_jac_path();
         if is_neojac(jac_path) {
-            window.showInformationMessage("neojac serves a project's app, not a single file: run `neojac dev <app>` in the project.");
-            return False;
+            return await run_neojac(jac_path, "run");
+        }
+        return await run_in_terminal(jac_path, ["run"]);
+    }
+
+    async def serve -> str {
+        jac_path = self.env_manager.get_jac_path();
+        if is_neojac(jac_path) {
+            return await run_neojac(jac_path, "dev");
         }
         return await run_in_terminal(jac_path, await serve_args(jac_path));
     }
