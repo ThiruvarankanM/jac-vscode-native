@@ -12,7 +12,7 @@ First release of the extension written in Jac. Same commands, settings and contr
 - The QuickPick opens instantly, and its title, active item and the status bar always show the same version.
 - `zig-out/bin/jac` source builds are found, show the live `jac.toml` version, and are labelled Dev.
 - Versions load with no subprocess: read from jac's own runtime cache by binary hash, then remembered on disk.
-- neojac support: listed below jac in its own section, with its own version ranking; language server, Run and Lintfix work with it, and Debug/Serve explain that they are jac only.
+- neojac support: listed below jac in its own section, with its own version ranking; language server, Run, Serve and Lintfix work with it. In a project, Run and Serve run the app from `archwire.jac` (`neojac run <app>`, `neojac dev <app>`); Debug explains that it is jac only.
 - The environment list also finds `jac-<version>` binaries, uv/pipx tools, pyenv, `~/.local/share/<app>/venv`, and envs you picked in other projects. Caches are warmed at startup, so the first QuickPick is instant.
 - `syntaxHighlightingOnly` applies live; developer-mode toggle respects workspace settings.
 - Serve uses `jac run --serve` when `jac serve` is gone.
