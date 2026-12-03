@@ -73,7 +73,7 @@ Select `neojac` and the language server, Run, Serve and Lintfix use it. In a neo
 | **Syntax highlighting** | `.jac` and `jac.toml`, with file icons, bracket matching and comment toggling |
 | **Language server** | Errors as you type, hover, go-to-definition, completion, formatting |
 | **Environment picker** | Every Jac install on your machine, newest recommended, version in the status bar |
-| **Run / Serve** | Run the current file in a terminal. Serve uses `jac serve` or `jac run --serve`, whichever your Jac has |
+| **Run / Serve** | Run the current file in a terminal. Serve uses `jac serve` or `jac run --serve`, whichever your Jac has. In a neojac project, runs its app with `neojac run` or `neojac dev` |
 | **Debugging** | Breakpoints, stepping and variables through the Python Debugger |
 | **Graph visualizer** | Live nodes and edges of the Jac graph while paused |
 | **Lintfix** | Fix lint issues and format in one step, even in files with type errors |
@@ -154,7 +154,7 @@ flowchart LR
 
 <br/>
 
-83 tests: 70 unit tests in plain Node, and 13 integration tests that drive a real VS Code window. They start the language server, stop at a breakpoint and check that the graph panel draws.
+85 tests: 72 unit tests in plain Node, and 13 integration tests that drive a real VS Code window. They start the language server, stop at a breakpoint and check that the graph panel draws.
 
 ```sh
 jac run scripts/build.jac --tests             # also builds the suites into out/tests
