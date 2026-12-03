@@ -101,11 +101,11 @@ The full list, with file and line references, is in [docs/BUGS.md](docs/BUGS.md)
 
 | Command | What it does |
 |---|---|
-| `Jac: Select Environment` | Pick the `jac` to use |
-| `Jac: Run` / `Jac: Serve` | Run the current file in a terminal |
+| `Jac: Select Environment` | Pick the `jac` or `neojac` to use |
+| `Jac: Run` / `Jac: Serve` | Run the current file in a terminal, or the project's app with neojac |
 | `Jac: Debug` | Debug the current file with the graph visualizer open |
 | `Jac: Visualize Graph` | Open the graph visualizer |
-| `Jac: Restart Language Server` | Restart `jac lsp` |
+| `Jac: Restart Language Server` | Restart `jac lsp` or `neojac lsp` |
 | `Lintfix Format` | Apply lint fixes and format |
 | `Jac: Toggle Developer Mode` | Show developer commands |
 | `Jac: Inspect Token Scopes` | Print TextMate scopes (developer mode) |
@@ -119,6 +119,8 @@ Press **F5** on a `.jac` file, or add this to `launch.json`:
 ```
 
 `args`, `cwd`, `env`, `console`, `justMyCode` and `stopOnEntry` are passed through. The first time you debug, the extension offers to install the Python Debugger (`ms-python.debugpy`).
+
+Debugging needs jac. neojac has no Jac debugger yet, so with neojac selected, Debug says so and asks you to pick a jac.
 
 ## Settings
 
@@ -154,7 +156,7 @@ flowchart LR
 
 <br/>
 
-85 tests: 72 unit tests in plain Node, and 13 integration tests that drive a real VS Code window. They start the language server, stop at a breakpoint and check that the graph panel draws.
+85 tests: 72 unit tests in plain Node, and 13 integration tests that drive a real VS Code window. They start the language server, stop at a breakpoint and check that the graph panel draws. The neojac test runs when `neojac` is on PATH, and is skipped otherwise.
 
 ```sh
 jac run scripts/build.jac --tests             # also builds the suites into out/tests
