@@ -9,6 +9,7 @@
 Highlighting, a language server, Run and Debug, and a live graph visualizer.<br/>
 Every line of the extension is Jac, compiled to JavaScript by neojac.
 
+[![CI](https://github.com/ThiruvarankanM/jac-vscode-native/actions/workflows/ci.yml/badge.svg?branch=neojac)](https://github.com/ThiruvarankanM/jac-vscode-native/actions/workflows/ci.yml?query=branch%3Aneojac)
 ![Written in Jac](https://img.shields.io/badge/written%20in-100%25%20Jac-1e415e)
 ![neojac](https://img.shields.io/badge/neojac-0.5.8-2b7bb9)
 ![VS Code](https://img.shields.io/badge/VS%20Code-1.96%2B-007ACC?logo=visualstudiocode&logoColor=white)
