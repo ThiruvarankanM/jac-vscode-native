@@ -7,15 +7,16 @@
 **The Jac language extension for VS Code, written entirely in Jac.**
 
 Highlighting, a language server, Run and Debug, and a live graph visualizer.<br/>
-Every line of the extension is Jac, compiled to JavaScript by the Jac compiler.
+Every line of the extension is Jac, compiled to JavaScript by neojac.
 
-[![CI](https://github.com/ThiruvarankanM/jac-vscode-native/actions/workflows/ci.yml/badge.svg)](https://github.com/ThiruvarankanM/jac-vscode-native/actions/workflows/ci.yml)
 ![Written in Jac](https://img.shields.io/badge/written%20in-100%25%20Jac-1e415e)
-![Jac](https://img.shields.io/badge/jac-0.40%2B-2b7bb9)
+![neojac](https://img.shields.io/badge/neojac-0.5.8-2b7bb9)
 ![VS Code](https://img.shields.io/badge/VS%20Code-1.96%2B-007ACC?logo=visualstudiocode&logoColor=white)
 ![License](https://img.shields.io/badge/license-MIT-green)
 
 [Features](#features) · [Compared with the official extension](#compared-with-the-official-extension) · [Debugging](#debugging) · [Building](#building) · [Bugs fixed](docs/BUGS.md)
+
+This branch builds with neojac 0.5.8. The `main` branch is the same extension built with jac 0.40.3.
 
 </div>
 
@@ -28,7 +29,7 @@ Every line of the extension is Jac, compiled to JavaScript by the Jac compiler.
 <td width="33%" valign="top">
 
 ### 100% Jac
-The extension, its tests, the graph webview and the build script are all Jac. No TypeScript, no hand-written HTML or JS, no `package.json`.
+The extension, its tests, the graph webview and the build script are all Jac. No TypeScript, no hand-written HTML or JS, no `package.json` in the repo.
 
 </td>
 <td width="33%" valign="top">
@@ -73,7 +74,7 @@ Select `neojac` and the language server, Run, Serve and Lintfix use it. In a neo
 | **Syntax highlighting** | `.jac` and `jac.toml`, with file icons, bracket matching and comment toggling |
 | **Language server** | Errors as you type, hover, go-to-definition, completion, formatting |
 | **Environment picker** | Every Jac install on your machine, newest recommended, version in the status bar |
-| **Run / Serve** | Run the current file in a terminal. Serve uses `jac serve` or `jac run --serve`, whichever your Jac has |
+| **Run / Serve** | Run the current file in a terminal. Serve uses `jac serve` or `jac run --serve`, whichever your Jac has. In a neojac project, runs its app with `neojac run` or `neojac dev` |
 | **Debugging** | Breakpoints, stepping and variables through the Python Debugger |
 | **Graph visualizer** | Live nodes and edges of the Jac graph while paused |
 | **Lintfix** | Fix lint issues and format in one step, even in files with type errors |
@@ -130,21 +131,21 @@ Press **F5** on a `.jac` file, or add this to `launch.json`:
 
 ## Building
 
-You need Node 20+, Jac 0.40+ and VS Code 1.96+.
+You need Node 20+, neojac 0.5.8 and VS Code 1.96+.
 
 ```sh
-jac install                          # npm packages from jac.toml
-jac run scripts/build.jac --package  # builds build/jac.vsix
+neojac install                      # npm packages from jac.toml
+neojac run build -- --package       # builds build/jac.vsix
 code --install-extension build/jac.vsix
 ```
 
-`jac.toml` is the only config file. It holds the npm dependencies, the VS Code manifest and the language configurations, and the build turns it all into a ready-to-ship extension:
+`jac.toml` holds the npm dependencies, the VS Code manifest and the language configurations. `archwire.jac` lists the spaces (the extension, the webview, the test suites and the build script) and which names each module takes from another. The build turns it all into a ready-to-ship extension:
 
 ```mermaid
 flowchart LR
-    A["extension/*.jac"] -->|jac tool jac2js| B["JavaScript"]
+    A["extension/*.jac"] -->|neojac emit-js| B["JavaScript"]
     B -->|esbuild| C["out/extension.js<br/>out/webview.js"]
-    T["jac.toml"] -->|scripts/build.jac| D["package.json<br/>language configs"]
+    T["jac.toml"] -->|neojac run build| D["package.json<br/>language configs"]
     C --> E["build/jac.vsix"]
     D --> E
 ```
@@ -154,10 +155,10 @@ flowchart LR
 
 <br/>
 
-83 tests: 70 unit tests in plain Node, and 13 integration tests that drive a real VS Code window. They start the language server, stop at a breakpoint and check that the graph panel draws.
+85 tests: 72 unit tests in plain Node, and 13 integration tests that drive a real VS Code window. They start the language server, stop at a breakpoint and check that the graph panel draws.
 
 ```sh
-jac run scripts/build.jac --tests             # also builds the suites into out/tests
+neojac run build -- --tests                   # also builds the suites into out/tests
 node out/tests/unit/run_unit.js               # plain Node, with a small vscode stub
 node out/tests/integration/run_integration.js # inside VS Code (downloads it unless VSCODE_EXECUTABLE is set)
 ```
@@ -165,7 +166,7 @@ node out/tests/integration/run_integration.js # inside VS Code (downloads it unl
 | Variable | |
 |---|---|
 | `VSCODE_EXECUTABLE` | Use an installed VS Code instead of downloading one |
-| `JAC_TEST_BIN` | Folder put first on PATH, so the tests use that `jac` |
+| `JAC_TEST_BIN` | Folder put first on PATH, so the tests use that `jac` or `neojac` |
 | `JAC_TEST_DEBUG_EXTS` | An extensions folder (e.g. `~/.vscode/extensions`) to link the Python Debugger from, which turns on the real breakpoint test |
 | `JAC_TEST_INSTALL_DEBUGPY` | Set to `1` to install the Python Debugger into the test instance (what CI does) |
 | `JAC_TEST_EXTENSION` | An unpacked `.vsix` to test, instead of `build/extension` |
@@ -181,6 +182,8 @@ node out/tests/integration/run_integration.js # inside VS Code (downloads it unl
 extension/   the extension, in Jac (webview/ is the graph visualizer page)
 tests/       unit + integration suites (Jac), fixture workspace
 scripts/     build.jac
+impl/        in each folder: the bodies of the functions declared next to it
+archwire.jac spaces, apps and imports between modules
 jac.toml     npm dependencies, VS Code manifest, language configurations
 syntaxes/    TextMate grammars
 docs/        BUGS.md, CHANGELOG.md
